@@ -83,20 +83,34 @@ Unlike the DDSU666 single-phase support in this bundle, DTSU666 uses `FC4` / inp
 
 *CT / PT ratio handling*:
 
-The measurement block at `0x2000` (voltage, current, active power) holds *secondary-side* values, while the meter's display shows primary-side values (multiplied by the configured ratios). The driver therefore reads the ratio registers and scales the readings itself, following the same pattern as the KDK 2PUCT meter (`io.openems.edge.meter.kdk`):
+The measurement block at `0x2000` (voltage, current, active power) holds *secondary-side* values, while the meter's display shows primary-side values (multiplied by the configured ratios). The driver therefore scales the readings itself, following the pattern of the KDK 2PUCT meter (`io.openems.edge.meter.kdk`).
 
-* Holding register `0x0006` *IrAt* (CT ratio, integer 1-9999) and `0x0007` *UrAt* (PT ratio, value x 0.1) are read with `FC3` at low priority into the raw channels `IrAt` and `UrAt`.
-* The effective ratios are published as `CtRatio` (integer) and `PtRatio` (decimal, e.g. `UrAt = 10` -> `1.0`).
-* Current is multiplied by `CtRatio`, voltage by `PtRatio`, and active power (total and per phase) by `CtRatio x PtRatio`. The unscaled secondary values remain visible in the `MeterVoltageL1..3`, `MeterCurrentL1..3` and `MeterActivePower`, `MeterActivePowerL1..3` channels.
-* *No values before the first ratio read*: current, voltage and active power stay empty until both `IrAt` and `UrAt` have been read once (same behaviour as the KDK 2PUCT driver), so a CT-connected meter never publishes secondary-side values after start. Frequency, power factor and energy are published from the first read.
-* Once a ratio has been read, a later failed read keeps the last good ratio.
-* A ratio register that reads `0` means direct connection (ratio `1`). Direct-connect meters (`IrAt = 1`, `UrAt = 10`) read exactly as before once the ratios are read.
-* If the ratio registers can never be read (e.g. the unit does not answer `FC3` at `0x0006`), current, voltage and power are never published; check the Modbus communication state in that case.
-* *Update rate*: the ratio read and the energy read (`0x4000`) are both low-priority tasks and are read on alternating cycles, so energy updates about every other low-priority cycle.
+Additional configuration:
+
+* `ratioSource` (Enum): `CONFIG` (default) or `METER`
+* `ctRatio` (Integer): CT ratio 1-9999, used with `CONFIG` (default: 1)
+* `ptRatio` (Double): PT ratio 0.1-999.9, used with `CONFIG` (default: 1.0)
+
+`ratioSource = CONFIG` (default)::
+* No ratio register is read.
+* With the defaults (`ctRatio = 1`, `ptRatio = 1.0`) the driver uses exactly the register map it had before CT/PT support, so existing direct-connect meters read byte-for-byte as before.
+* With other values, the configured ratios are applied from the first cycle. An out-of-range value is logged as a warning and current, voltage and power are not published.
+
+`ratioSource = METER`::
+* Holding register `0x0006` *IrAt* (CT ratio, 1-9999) and `0x0007` *UrAt* (PT ratio, value x 0.1, i.e. 0.1-999.9) are read with `FC3` at low priority into the raw channels `IrAt` and `UrAt`: once at start, then again after every 100 energy reads. Between those reads the ratio task is removed, so energy keeps its normal update rate.
+* *No values before the first ratio read*: current, voltage and active power stay empty until both ratios have been read once, so a CT-connected meter never publishes secondary-side values after start. Frequency and power factor are published from the first read.
+* Once a ratio has been read, a later failed read keeps the last good ratio. A value outside the ranges above (e.g. `0xFFFF`) counts as a failed read.
+* A ratio register that reads `0` means direct connection (ratio `1`).
+* Only use `METER` after checking that the unit answers `FC3` at `0x0006`: if it does not, the Modbus read fails, the component is marked as faulty and current, voltage and power are never published.
+
+Scaling (both sources)::
+* The effective ratios are published as `CtRatio` (integer) and `PtRatio` (decimal).
+* Current is multiplied by `CtRatio`, voltage by `PtRatio`, and active power (total and per phase) by `CtRatio x PtRatio`. The unscaled secondary values are kept as decimals in the `MeterVoltageL1..3`, `MeterCurrentL1..3` and `MeterActivePower`, `MeterActivePowerL1..3` channels (power with `invert` already applied), and are scaled before rounding.
+* If a scaled value does not fit the channel's integer range, nothing is published and a warning is logged.
 * Frequency and power factor are not scaled.
-* *Energy is not scaled yet*: it is not yet confirmed whether register `0x4000` holds primary- or secondary-side energy. A bench test (Nearly-Free-Energy/microgrid-gateway#136) settles this; until then `0x4000` is published as read.
+* *Energy*: it is not yet confirmed whether register `0x4000` holds primary- or secondary-side energy (bench test: Nearly-Free-Energy/microgrid-gateway#136). Until that is settled, energy is published only while `CtRatio x PtRatio = 1`; with any other ratio the energy channel stays empty, and the raw value is visible in `MeterActiveEnergy`.
 
-Example: a 300/5 A current transformer is configured on the meter as `IrAt = 60`; a secondary current of 5.25 A is then published as 315 A, and a secondary power of 2850 W as 171 kW.
+Example: a 300/5 A current transformer has `IrAt = 60` (or `ctRatio = 60`); a secondary current of 5.25 A is then published as 315 A, and a secondary power of 2850 W as 171 kW.
 
 *Scope note*: `DTSU666` is the supported three-phase, four-wire model in this bundle. The separate `DSSU666` three-phase, three-wire variant is intentionally not included here.
 

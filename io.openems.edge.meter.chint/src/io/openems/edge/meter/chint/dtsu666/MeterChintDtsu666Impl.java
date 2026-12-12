@@ -18,6 +18,8 @@ import org.osgi.service.component.annotations.ConfigurationPolicy;
 import org.osgi.service.component.annotations.Deactivate;
 import org.osgi.service.component.annotations.Reference;
 import org.osgi.service.metatype.annotations.Designate;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import io.openems.common.channel.AccessMode;
 import io.openems.common.exceptions.OpenemsException;
@@ -31,7 +33,8 @@ import io.openems.edge.bridge.modbus.api.element.FloatDoublewordElement;
 import io.openems.edge.bridge.modbus.api.element.UnsignedWordElement;
 import io.openems.edge.bridge.modbus.api.task.FC3ReadRegistersTask;
 import io.openems.edge.bridge.modbus.api.task.FC4ReadInputRegistersTask;
-import io.openems.edge.common.channel.IntegerReadChannel;
+import io.openems.edge.common.channel.DoubleReadChannel;
+import io.openems.edge.common.channel.LongReadChannel;
 import io.openems.edge.common.component.OpenemsComponent;
 import io.openems.edge.common.modbusslave.ModbusSlave;
 import io.openems.edge.common.modbusslave.ModbusSlaveNatureTable;
@@ -52,13 +55,35 @@ public class MeterChintDtsu666Impl extends AbstractOpenemsModbusComponent
 
 	private static final int CT_RATIO_DIRECT = 1;
 	private static final double PT_RATIO_DIRECT = 1.0;
+	/** IrAt range per the Chint DTSU666 manual, Table 11. */
+	private static final int CT_RATIO_MIN = 1;
+	private static final int CT_RATIO_MAX = 9999;
+	/** UrAt range (raw, x 0.1): 0.1-999.9. */
+	private static final int UR_AT_MIN = 1;
+	private static final int UR_AT_MAX = 9999;
+
+	/**
+	 * With ratio source METER, the ratio registers are re-read after this many
+	 * energy (low-priority) reads. In between, the ratio task is removed so energy
+	 * keeps its normal update rate.
+	 */
+	private static final int DEFAULT_RATIO_REREAD_INTERVAL = 100;
+
+	private final Logger log = LoggerFactory.getLogger(MeterChintDtsu666Impl.class);
 
 	private Config config;
 
-	/** Last good CT ratio; null until IrAt has been read once. */
+	private int ratioReReadInterval = DEFAULT_RATIO_REREAD_INTERVAL;
+
+	/** Last good CT ratio; null while unknown. */
 	private Integer lastCtRatio = null;
-	/** Last good PT ratio; null until UrAt has been read once. */
+	/** Last good PT ratio; null while unknown. */
 	private Double lastPtRatio = null;
+
+	private ModbusProtocol modbusProtocol = null;
+	private FC3ReadRegistersTask ratioTask = null;
+	private boolean ratioTaskActive = false;
+	private int lowReadsSinceRatioRead = 0;
 
 	@Override
 	@Reference(//
@@ -78,6 +103,16 @@ public class MeterChintDtsu666Impl extends AbstractOpenemsModbusComponent
 
 		ElectricityMeter.calculateAverageVoltageFromPhases(this);
 		ElectricityMeter.calculateSumCurrentFromPhases(this);
+	}
+
+	/**
+	 * Sets after how many energy reads the ratio registers are re-read (ratio
+	 * source METER). For tests.
+	 *
+	 * @param interval number of low-priority energy reads
+	 */
+	void setRatioReReadInterval(int interval) {
+		this.ratioReReadInterval = interval;
 	}
 
 	@Activate
@@ -102,18 +137,83 @@ public class MeterChintDtsu666Impl extends AbstractOpenemsModbusComponent
 		return this.config.phaseRotation();
 	}
 
+	/**
+	 * True if no CT/PT scaling can ever apply: ratio source CONFIG with CT ratio 1
+	 * and PT ratio 1.0. The driver then uses exactly the register-to-channel
+	 * mapping it had before CT/PT support, so existing direct-connect meters read
+	 * byte-for-byte as before.
+	 *
+	 * @return true for a plain direct-connect configuration
+	 */
+	private boolean isPlainDirectConnect() {
+		return this.config.ratioSource() == RatioSource.CONFIG //
+				&& this.config.ctRatio() == CT_RATIO_DIRECT //
+				&& this.config.ptRatio() == PT_RATIO_DIRECT;
+	}
+
 	@Override
 	protected ModbusProtocol defineModbusProtocol() {
+		this.lastCtRatio = null;
+		this.lastPtRatio = null;
+		this.ratioTask = null;
+		this.ratioTaskActive = false;
+		this.lowReadsSinceRatioRead = 0;
+
+		if (this.isPlainDirectConnect()) {
+			this.modbusProtocol = this.defineDirectModbusProtocol();
+			this.lastCtRatio = CT_RATIO_DIRECT;
+			this.lastPtRatio = PT_RATIO_DIRECT;
+			this._setCtRatio(this.lastCtRatio);
+			this._setPtRatio(this.lastPtRatio);
+		} else {
+			this.modbusProtocol = this.defineScaledModbusProtocol();
+		}
+		return this.modbusProtocol;
+	}
+
+	/**
+	 * The register map without CT/PT scaling, unchanged from before CT/PT support.
+	 *
+	 * @return the {@link ModbusProtocol}
+	 */
+	private ModbusProtocol defineDirectModbusProtocol() {
 		final var phaseRotation = this.getPhaseRotation();
 		final var invert = this.config.invert();
 		final var modbusProtocol = new ModbusProtocol(this, //
-				// CT ratio (IrAt) and PT ratio (UrAt, x 0.1) holding registers, FC3 per the
-				// Chint DTSU666 user manual, Table 11.
-				new FC3ReadRegistersTask(0x0006, Priority.LOW, //
-						m(MeterChintDtsu666.ChannelId.IR_AT, new UnsignedWordElement(0x0006)), //
-						m(MeterChintDtsu666.ChannelId.UR_AT, new UnsignedWordElement(0x0007))), //
-				// The 0x2000 measurement block holds SECONDARY-side values; they are read
-				// into METER_* channels and scaled by CT/PT ratio in applyRatios().
+				new FC4ReadInputRegistersTask(0x2006, Priority.HIGH, //
+						m(phaseRotation.channelVoltageL1(), new FloatDoublewordElement(0x2006), SCALE_FACTOR_2), //
+						m(phaseRotation.channelVoltageL2(), new FloatDoublewordElement(0x2008), SCALE_FACTOR_2), //
+						m(phaseRotation.channelVoltageL3(), new FloatDoublewordElement(0x200A), SCALE_FACTOR_2), //
+						m(phaseRotation.channelCurrentL1(), new FloatDoublewordElement(0x200C), DIRECT_1_TO_1), //
+						m(phaseRotation.channelCurrentL2(), new FloatDoublewordElement(0x200E), DIRECT_1_TO_1), //
+						m(phaseRotation.channelCurrentL3(), new FloatDoublewordElement(0x2010), DIRECT_1_TO_1), //
+						m(ElectricityMeter.ChannelId.ACTIVE_POWER, new FloatDoublewordElement(0x2012),
+								SCALE_FACTOR_MINUS_1_AND_INVERT_IF_TRUE(invert)), //
+						m(phaseRotation.channelActivePowerL1(), new FloatDoublewordElement(0x2014),
+								SCALE_FACTOR_MINUS_1_AND_INVERT_IF_TRUE(invert)), //
+						m(phaseRotation.channelActivePowerL2(), new FloatDoublewordElement(0x2016),
+								SCALE_FACTOR_MINUS_1_AND_INVERT_IF_TRUE(invert)), //
+						m(phaseRotation.channelActivePowerL3(), new FloatDoublewordElement(0x2018),
+								SCALE_FACTOR_MINUS_1_AND_INVERT_IF_TRUE(invert))), //
+				this.powerFactorTask(), //
+				this.frequencyTask());
+
+		modbusProtocol.addTask(new FC4ReadInputRegistersTask(0x4000, Priority.LOW, //
+				m(this.energyChannel(), new FloatDoublewordElement(0x4000), SCALE_FACTOR_3)));
+
+		return modbusProtocol;
+	}
+
+	/**
+	 * The register map with CT/PT scaling: the 0x2000 block holds SECONDARY-side
+	 * values, which are read into METER_* channels and scaled in
+	 * {@link #applyRatio(ScaledChannel)}.
+	 *
+	 * @return the {@link ModbusProtocol}
+	 */
+	private ModbusProtocol defineScaledModbusProtocol() {
+		final var invert = this.config.invert();
+		final var modbusProtocol = new ModbusProtocol(this, //
 				new FC4ReadInputRegistersTask(0x2006, Priority.HIGH, //
 						m(MeterChintDtsu666.ChannelId.METER_VOLTAGE_L1, new FloatDoublewordElement(0x2006),
 								SCALE_FACTOR_2), //
@@ -135,29 +235,52 @@ public class MeterChintDtsu666Impl extends AbstractOpenemsModbusComponent
 								SCALE_FACTOR_MINUS_1_AND_INVERT_IF_TRUE(invert)), //
 						m(MeterChintDtsu666.ChannelId.METER_ACTIVE_POWER_L3, new FloatDoublewordElement(0x2018),
 								SCALE_FACTOR_MINUS_1_AND_INVERT_IF_TRUE(invert))), //
-				new FC4ReadInputRegistersTask(0x202A, Priority.HIGH, //
-						m(MeterChintDtsu666.ChannelId.TOTAL_POWER_FACTOR, new FloatDoublewordElement(0x202A),
-								DIRECT_1_TO_1)), //
-				new FC4ReadInputRegistersTask(0x2044, Priority.HIGH, //
-						m(ElectricityMeter.ChannelId.FREQUENCY, new FloatDoublewordElement(0x2044), SCALE_FACTOR_1)));
+				this.powerFactorTask(), //
+				this.frequencyTask(), //
+				new FC4ReadInputRegistersTask(0x4000, Priority.LOW, //
+						m(MeterChintDtsu666.ChannelId.METER_ACTIVE_ENERGY, new FloatDoublewordElement(0x4000),
+								SCALE_FACTOR_3)));
 
-		// TODO(microgrid-gateway#136): energy at 0x4000 is published UNSCALED. It is
-		// not yet known whether this register holds primary- or secondary-side
-		// energy; the bench test in microgrid-gateway#136 settles it. If secondary,
-		// multiply by CT_RATIO x PT_RATIO like active power.
-		if (invert) {
-			modbusProtocol.addTask(new FC4ReadInputRegistersTask(0x4000, Priority.LOW, //
-					m(ElectricityMeter.ChannelId.ACTIVE_PRODUCTION_ENERGY, new FloatDoublewordElement(0x4000),
-							SCALE_FACTOR_3)));
+		if (this.config.ratioSource() == RatioSource.METER) {
+			// CT ratio (IrAt) and PT ratio (UrAt, x 0.1) holding registers, FC3 per the
+			// Chint DTSU666 user manual, Table 11. Read at start, then re-read rarely.
+			this.ratioTask = new FC3ReadRegistersTask(0x0006, Priority.LOW, //
+					m(MeterChintDtsu666.ChannelId.IR_AT, new UnsignedWordElement(0x0006)), //
+					m(MeterChintDtsu666.ChannelId.UR_AT, new UnsignedWordElement(0x0007)));
+			modbusProtocol.addTask(this.ratioTask);
+			this.ratioTaskActive = true;
+
+			this.getIrAtChannel().onSetNextValue(value -> this.onRatioRegisterUpdate());
+			this.getUrAtChannel().onSetNextValue(value -> this.onRatioRegisterUpdate());
 		} else {
-			modbusProtocol.addTask(new FC4ReadInputRegistersTask(0x4000, Priority.LOW, //
-					m(ElectricityMeter.ChannelId.ACTIVE_CONSUMPTION_ENERGY, new FloatDoublewordElement(0x4000),
-							SCALE_FACTOR_3)));
+			this.lastCtRatio = validCtRatio(this.config.ctRatio());
+			this.lastPtRatio = validPtRatio(this.config.ptRatio());
+			if (this.lastCtRatio == null || this.lastPtRatio == null) {
+				this.logWarn(this.log, "Invalid CT ratio [" + this.config.ctRatio() + "] or PT ratio ["
+						+ this.config.ptRatio() + "] in configuration; not publishing current, voltage or power");
+			}
 		}
+		this._setCtRatio(this.lastCtRatio);
+		this._setPtRatio(this.lastPtRatio);
 
-		this.setUpdatedChannels(phaseRotation);
-
+		this.setUpdatedChannels();
 		return modbusProtocol;
+	}
+
+	private FC4ReadInputRegistersTask powerFactorTask() {
+		return new FC4ReadInputRegistersTask(0x202A, Priority.HIGH, //
+				m(MeterChintDtsu666.ChannelId.TOTAL_POWER_FACTOR, new FloatDoublewordElement(0x202A), DIRECT_1_TO_1));
+	}
+
+	private FC4ReadInputRegistersTask frequencyTask() {
+		return new FC4ReadInputRegistersTask(0x2044, Priority.HIGH, //
+				m(ElectricityMeter.ChannelId.FREQUENCY, new FloatDoublewordElement(0x2044), SCALE_FACTOR_1));
+	}
+
+	private ElectricityMeter.ChannelId energyChannel() {
+		return this.config.invert() //
+				? ElectricityMeter.ChannelId.ACTIVE_PRODUCTION_ENERGY //
+				: ElectricityMeter.ChannelId.ACTIVE_CONSUMPTION_ENERGY;
 	}
 
 	private enum Scaling {
@@ -176,13 +299,12 @@ public class MeterChintDtsu666Impl extends AbstractOpenemsModbusComponent
 	private List<ScaledChannel> scaledChannels = List.of();
 
 	/**
-	 * Registers the listeners that keep CT/PT ratio and the scaled
-	 * {@link ElectricityMeter} channels up to date. Mirrors the KDK 2PUCT pattern
+	 * Registers the listeners that keep the scaled {@link ElectricityMeter}
+	 * channels up to date. Mirrors the KDK 2PUCT pattern
 	 * ({@code MeterKdk2puctImpl.setUpdatedCurrentAndPowerChannels()}).
-	 *
-	 * @param phaseRotation the configured {@link PhaseRotation}
 	 */
-	private void setUpdatedChannels(PhaseRotation phaseRotation) {
+	private void setUpdatedChannels() {
+		final var phaseRotation = this.getPhaseRotation();
 		this.scaledChannels = List.of(//
 				new ScaledChannel(MeterChintDtsu666.ChannelId.METER_VOLTAGE_L1, phaseRotation.channelVoltageL1(),
 						Scaling.VOLTAGE), //
@@ -205,115 +327,183 @@ public class MeterChintDtsu666Impl extends AbstractOpenemsModbusComponent
 				new ScaledChannel(MeterChintDtsu666.ChannelId.METER_ACTIVE_POWER_L3,
 						phaseRotation.channelActivePowerL3(), Scaling.POWER));
 
-		// No ratio is known until IrAt and UrAt have been read once; until then the
-		// scaled channels stay empty (KDK 2PUCT behaviour), so a CT-connected meter
-		// never publishes secondary-side values after start.
-		this.lastCtRatio = null;
-		this.lastPtRatio = null;
-		this.updateRatios();
-
-		this.getIrAtChannel().onSetNextValue(value -> {
-			this.updateRatios();
-			this.applyAllRatios();
-		});
-		this.getUrAtChannel().onSetNextValue(value -> {
-			this.updateRatios();
-			this.applyAllRatios();
-		});
-
 		for (var scaledChannel : this.scaledChannels) {
-			IntegerReadChannel source = this.channel(scaledChannel.source());
+			DoubleReadChannel source = this.channel(scaledChannel.source());
 			source.onSetNextValue(value -> this.applyRatio(scaledChannel));
+		}
+
+		LongReadChannel energy = this.channel(MeterChintDtsu666.ChannelId.METER_ACTIVE_ENERGY);
+		energy.onSetNextValue(value -> {
+			this.applyEnergy();
+			this.onLowPriorityRead();
+		});
+	}
+
+	/**
+	 * Called when IrAt or UrAt got a new value (ratio source METER). Updates the
+	 * ratios; after a fully valid read the ratio task is removed until the next
+	 * re-read is due.
+	 */
+	private void onRatioRegisterUpdate() {
+		var irAt = this.getIrAtChannel().getNextValue().get();
+		var urAt = this.getUrAtChannel().getNextValue().get();
+		this.lastCtRatio = nextCtRatio(irAt, this.lastCtRatio);
+		this.lastPtRatio = nextPtRatio(urAt, this.lastPtRatio);
+		this._setCtRatio(this.lastCtRatio);
+		this._setPtRatio(this.lastPtRatio);
+		this.applyAllRatios();
+
+		var readOk = ctRatioFromRegister(irAt) != null && ptRatioFromRegister(urAt) != null;
+		if (readOk && this.ratioTaskActive && this.modbusProtocol != null) {
+			this.modbusProtocol.removeTask(this.ratioTask);
+			this.ratioTaskActive = false;
+			this.lowReadsSinceRatioRead = 0;
 		}
 	}
 
 	/**
-	 * Updates CT_RATIO and PT_RATIO from the raw IrAt/UrAt registers. A failed
-	 * read (null) keeps the last good ratio, or no ratio if none was read yet. A
-	 * register that reads 0 means direct connection, i.e. ratio 1.
+	 * Counts low-priority (energy) reads and adds the ratio task back once a
+	 * re-read is due (ratio source METER only).
 	 */
-	private void updateRatios() {
-		this.lastCtRatio = nextCtRatio(this.getIrAtChannel().getNextValue().get(), this.lastCtRatio);
-		this.lastPtRatio = nextPtRatio(this.getUrAtChannel().getNextValue().get(), this.lastPtRatio);
-		this._setCtRatio(this.lastCtRatio);
-		this._setPtRatio(this.lastPtRatio);
+	private void onLowPriorityRead() {
+		if (this.ratioTask == null || this.ratioTaskActive || this.modbusProtocol == null) {
+			return;
+		}
+		this.lowReadsSinceRatioRead++;
+		if (this.lowReadsSinceRatioRead >= this.ratioReReadInterval) {
+			this.modbusProtocol.addTask(this.ratioTask);
+			this.ratioTaskActive = true;
+			this.lowReadsSinceRatioRead = 0;
+		}
 	}
 
 	/**
-	 * Calculates the effective CT ratio from a raw IrAt register value.
+	 * Converts a raw IrAt register value to a CT ratio.
+	 *
+	 * @param irAt the raw IrAt value; may be null
+	 * @return the CT ratio; 1 for 0 (direct connection); null if irAt is null or
+	 *         outside 0-9999 (treated as a failed read)
+	 */
+	protected static Integer ctRatioFromRegister(Integer irAt) {
+		if (irAt == null) {
+			return null;
+		}
+		if (irAt == 0) {
+			return CT_RATIO_DIRECT;
+		}
+		return validCtRatio(irAt);
+	}
+
+	/**
+	 * Converts a raw UrAt register value (x 0.1) to a PT ratio.
+	 *
+	 * @param urAt the raw UrAt value; may be null
+	 * @return the PT ratio; 1.0 for 0 (direct connection); null if urAt is null or
+	 *         outside 0-9999 (treated as a failed read)
+	 */
+	protected static Double ptRatioFromRegister(Integer urAt) {
+		if (urAt == null) {
+			return null;
+		}
+		if (urAt == 0) {
+			return PT_RATIO_DIRECT;
+		}
+		if (urAt < UR_AT_MIN || urAt > UR_AT_MAX) {
+			return null;
+		}
+		return urAt / 10.0;
+	}
+
+	/**
+	 * Calculates the next effective CT ratio from a raw IrAt register value.
 	 *
 	 * @param irAt the raw IrAt value; null if the read failed or has not happened
 	 * @param last the last good CT ratio; null if none was read yet
-	 * @return the CT ratio: {@code last} if irAt is null, 1 if irAt is not
-	 *         positive, irAt otherwise
+	 * @return the new CT ratio, or {@code last} if the read failed or was out of
+	 *         range
 	 */
 	protected static Integer nextCtRatio(Integer irAt, Integer last) {
-		if (irAt == null) {
-			return last;
-		}
-		if (irAt <= 0) {
-			return CT_RATIO_DIRECT;
-		}
-		return irAt;
+		var ratio = ctRatioFromRegister(irAt);
+		return ratio != null ? ratio : last;
 	}
 
 	/**
-	 * Calculates the effective PT ratio from a raw UrAt register value (x 0.1).
+	 * Calculates the next effective PT ratio from a raw UrAt register value.
 	 *
 	 * @param urAt the raw UrAt value; null if the read failed or has not happened
 	 * @param last the last good PT ratio; null if none was read yet
-	 * @return the PT ratio: {@code last} if urAt is null, 1.0 if urAt is not
-	 *         positive, urAt / 10 otherwise
+	 * @return the new PT ratio, or {@code last} if the read failed or was out of
+	 *         range
 	 */
 	protected static Double nextPtRatio(Integer urAt, Double last) {
-		if (urAt == null) {
-			return last;
-		}
-		if (urAt <= 0) {
-			return PT_RATIO_DIRECT;
-		}
-		return urAt / 10.0;
+		var ratio = ptRatioFromRegister(urAt);
+		return ratio != null ? ratio : last;
+	}
+
+	private static Integer validCtRatio(int ctRatio) {
+		return ctRatio >= CT_RATIO_MIN && ctRatio <= CT_RATIO_MAX ? ctRatio : null;
+	}
+
+	private static Double validPtRatio(double ptRatio) {
+		return ptRatio >= UR_AT_MIN / 10.0 && ptRatio <= UR_AT_MAX / 10.0 ? ptRatio : null;
 	}
 
 	private void applyAllRatios() {
 		for (var scaledChannel : this.scaledChannels) {
 			this.applyRatio(scaledChannel);
 		}
+		this.applyEnergy();
 	}
 
 	/**
 	 * Calculates the primary-side value of one channel and sets it on the
-	 * {@link ElectricityMeter} target channel.
+	 * {@link ElectricityMeter} target channel. Publishes nothing (null) while a
+	 * ratio is unknown.
 	 *
 	 * @param scaledChannel the source/target mapping
 	 */
 	private void applyRatio(ScaledChannel scaledChannel) {
-		IntegerReadChannel source = this.channel(scaledChannel.source());
+		DoubleReadChannel source = this.channel(scaledChannel.source());
 		var value = source.getNextValue().get();
 		var ct = this.lastCtRatio;
 		var pt = this.lastPtRatio;
 		Integer result = null;
-		// Publish nothing until both ratios have been read once.
 		if (value != null && ct != null && pt != null) {
 			var factor = switch (scaledChannel.scaling()) {
 			case VOLTAGE -> pt;
 			case CURRENT -> (double) ct;
 			case POWER -> ct * pt;
 			};
-			result = toInt(value * factor);
+			// Scale the unrounded secondary value, then round once.
+			var rounded = Math.round(value * factor);
+			if (rounded > Integer.MAX_VALUE || rounded < Integer.MIN_VALUE) {
+				this.logWarn(this.log, "Scaled value out of range for [" + scaledChannel.target().id() + "]: "
+						+ value + " x " + factor + "; publishing nothing");
+			} else {
+				result = (int) rounded;
+			}
 		}
 		this.channel(scaledChannel.target()).setNextValue(result);
 	}
 
-	private static int toInt(double value) {
-		var rounded = Math.round(value);
-		if (rounded > Integer.MAX_VALUE) {
-			return Integer.MAX_VALUE;
+	/**
+	 * Publishes the 0x4000 energy only while CT x PT = 1.
+	 */
+	private void applyEnergy() {
+		// TODO(microgrid-gateway#136): it is not yet known whether 0x4000 holds
+		// primary- or secondary-side energy. Until the bench test settles it, energy
+		// is published only while CT x PT = 1 and is null otherwise, so a CT site
+		// never reports energy that may be 60x too low. If 0x4000 turns out to be
+		// secondary, multiply by CT_RATIO x PT_RATIO here like active power.
+		LongReadChannel source = this.channel(MeterChintDtsu666.ChannelId.METER_ACTIVE_ENERGY);
+		var value = source.getNextValue().get();
+		var ct = this.lastCtRatio;
+		var pt = this.lastPtRatio;
+		Long result = null;
+		if (value != null && ct != null && pt != null && ct * pt == 1.0) {
+			result = value;
 		}
-		if (rounded < Integer.MIN_VALUE) {
-			return Integer.MIN_VALUE;
-		}
-		return (int) rounded;
+		this.channel(this.energyChannel()).setNextValue(result);
 	}
 
 	@Override

@@ -30,40 +30,52 @@ public interface MeterChintDtsu666 extends ElectricityMeter, OpenemsComponent, M
 		UR_AT(Doc.of(OpenemsType.INTEGER) //
 				.text("Raw PT ratio register UrAt (0x0007), value x 0.1")), //
 		/**
-		 * Effective CT ratio applied to current and power. Empty until IrAt has been
-		 * read once; a later failed read keeps the last good value; 0 means 1.
+		 * Effective CT ratio applied to current and power. From the configuration
+		 * (ratio source CONFIG) or from IrAt (ratio source METER): empty until IrAt
+		 * has been read once, a later failed or out-of-range read keeps the last good
+		 * value, 0 means 1.
 		 */
 		CT_RATIO(Doc.of(OpenemsType.INTEGER) //
 				.text("Effective CT ratio applied to current and power (1 = direct connection)")), //
 		/**
-		 * Effective PT ratio applied to voltage and power. Empty until UrAt has been
-		 * read once; a later failed read keeps the last good value; 0 means 1.0.
+		 * Effective PT ratio applied to voltage and power; same rules as
+		 * {@link #CT_RATIO}, based on UrAt.
 		 */
 		PT_RATIO(Doc.of(OpenemsType.DOUBLE) //
 				.text("Effective PT ratio applied to voltage and power (1.0 = direct connection)")), //
 
-		// Secondary-side values as read from the 0x2000 measurement block, before
-		// CT/PT scaling. Indexed by meter terminal, i.e. before phase rotation.
-		METER_VOLTAGE_L1(Doc.of(OpenemsType.INTEGER) //
+		// Secondary-side values from the 0x2000 measurement block, before CT/PT
+		// scaling and kept as decimals so scaling happens before rounding. Indexed by
+		// meter terminal, i.e. before phase rotation. Only used when a ratio other
+		// than 1 can apply (ratio source METER, or CONFIG with a ratio other than 1).
+		METER_VOLTAGE_L1(Doc.of(OpenemsType.DOUBLE) //
 				.unit(Unit.MILLIVOLT)), //
-		METER_VOLTAGE_L2(Doc.of(OpenemsType.INTEGER) //
+		METER_VOLTAGE_L2(Doc.of(OpenemsType.DOUBLE) //
 				.unit(Unit.MILLIVOLT)), //
-		METER_VOLTAGE_L3(Doc.of(OpenemsType.INTEGER) //
+		METER_VOLTAGE_L3(Doc.of(OpenemsType.DOUBLE) //
 				.unit(Unit.MILLIVOLT)), //
-		METER_CURRENT_L1(Doc.of(OpenemsType.INTEGER) //
+		METER_CURRENT_L1(Doc.of(OpenemsType.DOUBLE) //
 				.unit(Unit.MILLIAMPERE)), //
-		METER_CURRENT_L2(Doc.of(OpenemsType.INTEGER) //
+		METER_CURRENT_L2(Doc.of(OpenemsType.DOUBLE) //
 				.unit(Unit.MILLIAMPERE)), //
-		METER_CURRENT_L3(Doc.of(OpenemsType.INTEGER) //
+		METER_CURRENT_L3(Doc.of(OpenemsType.DOUBLE) //
 				.unit(Unit.MILLIAMPERE)), //
-		METER_ACTIVE_POWER(Doc.of(OpenemsType.INTEGER) //
+		// Active power: the "invert" setting is ALREADY applied to these values (in
+		// the Modbus converter); only the CT/PT ratio is not.
+		METER_ACTIVE_POWER(Doc.of(OpenemsType.DOUBLE) //
 				.unit(Unit.WATT)), //
-		METER_ACTIVE_POWER_L1(Doc.of(OpenemsType.INTEGER) //
+		METER_ACTIVE_POWER_L1(Doc.of(OpenemsType.DOUBLE) //
 				.unit(Unit.WATT)), //
-		METER_ACTIVE_POWER_L2(Doc.of(OpenemsType.INTEGER) //
+		METER_ACTIVE_POWER_L2(Doc.of(OpenemsType.DOUBLE) //
 				.unit(Unit.WATT)), //
-		METER_ACTIVE_POWER_L3(Doc.of(OpenemsType.INTEGER) //
+		METER_ACTIVE_POWER_L3(Doc.of(OpenemsType.DOUBLE) //
 				.unit(Unit.WATT)), //
+		/**
+		 * Total import energy as read from 0x4000, unscaled. Published to the
+		 * standard energy channel only while CT x PT = 1 (microgrid-gateway#136).
+		 */
+		METER_ACTIVE_ENERGY(Doc.of(OpenemsType.LONG) //
+				.unit(Unit.CUMULATED_WATT_HOURS)), //
 		;
 
 		private final Doc doc;

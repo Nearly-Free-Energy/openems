@@ -35,5 +35,14 @@ import io.openems.edge.meter.api.PhaseRotation;
 	@AttributeDefinition(name = "Phase-Rotation", description = "Phase rotation of the measured three-phase system.")
 	PhaseRotation phaseRotation() default PhaseRotation.L1_L2_L3;
 
+	@AttributeDefinition(name = "CT/PT ratio source", description = "CONFIG (default): use the CT and PT ratio below; METER: read IrAt (0x0006) and UrAt (0x0007) from the meter with FC3.")
+	RatioSource ratioSource() default RatioSource.CONFIG;
+
+	@AttributeDefinition(name = "CT ratio", description = "Current transformer ratio (1-9999), e.g. 60 for a 300/5 A CT. Used when the ratio source is CONFIG. 1 = direct connection.")
+	int ctRatio() default 1;
+
+	@AttributeDefinition(name = "PT ratio", description = "Voltage transformer ratio (0.1-999.9), e.g. 100.0 for 10 kV/100 V. Used when the ratio source is CONFIG. 1.0 = direct connection.")
+	double ptRatio() default 1.0;
+
 	String webconsole_configurationFactory_nameHint() default "Meter Chint DTSU666 [{id}]";
 }

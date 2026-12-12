@@ -16,6 +16,9 @@ public class MyConfig extends AbstractComponentConfig implements Config {
 		private int modbusUnitId = 1;
 		private boolean invert = false;
 		private PhaseRotation phaseRotation = PhaseRotation.L1_L2_L3;
+		private RatioSource ratioSource = RatioSource.CONFIG;
+		private int ctRatio = 1;
+		private double ptRatio = 1.0;
 
 		private Builder() {
 		}
@@ -57,6 +60,21 @@ public class MyConfig extends AbstractComponentConfig implements Config {
 
 		public Builder setPhaseRotation(PhaseRotation phaseRotation) {
 			this.phaseRotation = phaseRotation;
+			return this;
+		}
+
+		public Builder setRatioSource(RatioSource ratioSource) {
+			this.ratioSource = ratioSource;
+			return this;
+		}
+
+		public Builder setCtRatio(int ctRatio) {
+			this.ctRatio = ctRatio;
+			return this;
+		}
+
+		public Builder setPtRatio(double ptRatio) {
+			this.ptRatio = ptRatio;
 			return this;
 		}
 
@@ -114,6 +132,21 @@ public class MyConfig extends AbstractComponentConfig implements Config {
 	@Override
 	public PhaseRotation phaseRotation() {
 		return this.builder.phaseRotation;
+	}
+
+	@Override
+	public RatioSource ratioSource() {
+		return this.builder.ratioSource;
+	}
+
+	@Override
+	public int ctRatio() {
+		return this.builder.ctRatio;
+	}
+
+	@Override
+	public double ptRatio() {
+		return this.builder.ptRatio;
 	}
 
 	@Override
