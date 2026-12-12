@@ -81,6 +81,19 @@ Unlike the DDSU666 single-phase support in this bundle, DTSU666 uses `FC4` / inp
 * Total import energy is read from register `0x4000`
 * Total power factor is read from register `0x202A` and exposed as an integer-style OpenEMS value with scale `1000 = 1.000`
 
+*CT / PT ratio handling*:
+
+The measurement block at `0x2000` (voltage, current, active power) holds *secondary-side* values, while the meter's display shows primary-side values (multiplied by the configured ratios). The driver therefore reads the ratio registers and scales the readings itself, following the same pattern as the KDK 2PUCT meter (`io.openems.edge.meter.kdk`):
+
+* Holding register `0x0006` *IrAt* (CT ratio, integer 1-9999) and `0x0007` *UrAt* (PT ratio, value x 0.1) are read with `FC3` at low priority into the raw channels `IrAt` and `UrAt`.
+* The effective ratios are published as `CtRatio` (integer) and `PtRatio` (decimal, e.g. `UrAt = 10` -> `1.0`).
+* Current is multiplied by `CtRatio`, voltage by `PtRatio`, and active power (total and per phase) by `CtRatio x PtRatio`. The unscaled secondary values remain visible in the `MeterVoltageL1..3`, `MeterCurrentL1..3` and `MeterActivePower`, `MeterActivePowerL1..3` channels.
+* If a ratio register is not (yet) read, fails or reads `0`, the ratio falls back to `1`, so direct-connect meters (`IrAt = 1`, `UrAt = 10`) read exactly as before.
+* Frequency and power factor are not scaled.
+* *Energy is not scaled yet*: it is not yet confirmed whether register `0x4000` holds primary- or secondary-side energy. A bench test (Nearly-Free-Energy/microgrid-gateway#136) settles this; until then `0x4000` is published as read.
+
+Example: a 300/5 A current transformer is configured on the meter as `IrAt = 60`; a secondary current of 5.25 A is then published as 315 A, and a secondary power of 2850 W as 171 kW.
+
 *Scope note*: `DTSU666` is the supported three-phase, four-wire model in this bundle. The separate `DSSU666` three-phase, three-wire variant is intentionally not included here.
 
 [[_dtsu666_meter]]
