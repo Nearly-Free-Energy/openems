@@ -88,7 +88,11 @@ The measurement block at `0x2000` (voltage, current, active power) holds *second
 * Holding register `0x0006` *IrAt* (CT ratio, integer 1-9999) and `0x0007` *UrAt* (PT ratio, value x 0.1) are read with `FC3` at low priority into the raw channels `IrAt` and `UrAt`.
 * The effective ratios are published as `CtRatio` (integer) and `PtRatio` (decimal, e.g. `UrAt = 10` -> `1.0`).
 * Current is multiplied by `CtRatio`, voltage by `PtRatio`, and active power (total and per phase) by `CtRatio x PtRatio`. The unscaled secondary values remain visible in the `MeterVoltageL1..3`, `MeterCurrentL1..3` and `MeterActivePower`, `MeterActivePowerL1..3` channels.
-* If a ratio register is not (yet) read, fails or reads `0`, the ratio falls back to `1`, so direct-connect meters (`IrAt = 1`, `UrAt = 10`) read exactly as before.
+* *No values before the first ratio read*: current, voltage and active power stay empty until both `IrAt` and `UrAt` have been read once (same behaviour as the KDK 2PUCT driver), so a CT-connected meter never publishes secondary-side values after start. Frequency, power factor and energy are published from the first read.
+* Once a ratio has been read, a later failed read keeps the last good ratio.
+* A ratio register that reads `0` means direct connection (ratio `1`). Direct-connect meters (`IrAt = 1`, `UrAt = 10`) read exactly as before once the ratios are read.
+* If the ratio registers can never be read (e.g. the unit does not answer `FC3` at `0x0006`), current, voltage and power are never published; check the Modbus communication state in that case.
+* *Update rate*: the ratio read and the energy read (`0x4000`) are both low-priority tasks and are read on alternating cycles, so energy updates about every other low-priority cycle.
 * Frequency and power factor are not scaled.
 * *Energy is not scaled yet*: it is not yet confirmed whether register `0x4000` holds primary- or secondary-side energy. A bench test (Nearly-Free-Energy/microgrid-gateway#136) settles this; until then `0x4000` is published as read.
 

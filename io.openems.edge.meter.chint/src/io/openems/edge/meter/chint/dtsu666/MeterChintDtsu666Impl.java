@@ -10,7 +10,6 @@ import static org.osgi.service.component.annotations.ReferencePolicy.STATIC;
 import static org.osgi.service.component.annotations.ReferencePolicyOption.GREEDY;
 
 import java.util.List;
-import java.util.Optional;
 
 import org.osgi.service.component.ComponentContext;
 import org.osgi.service.component.annotations.Activate;
@@ -51,10 +50,15 @@ import io.openems.edge.meter.api.PhaseRotation;
 public class MeterChintDtsu666Impl extends AbstractOpenemsModbusComponent
 		implements MeterChintDtsu666, ElectricityMeter, ModbusComponent, OpenemsComponent, ModbusSlave {
 
-	private static final int CT_RATIO_FALLBACK = 1;
-	private static final double PT_RATIO_FALLBACK = 1.0;
+	private static final int CT_RATIO_DIRECT = 1;
+	private static final double PT_RATIO_DIRECT = 1.0;
 
 	private Config config;
+
+	/** Last good CT ratio; null until IrAt has been read once. */
+	private Integer lastCtRatio = null;
+	/** Last good PT ratio; null until UrAt has been read once. */
+	private Double lastPtRatio = null;
 
 	@Override
 	@Reference(//
@@ -201,7 +205,11 @@ public class MeterChintDtsu666Impl extends AbstractOpenemsModbusComponent
 				new ScaledChannel(MeterChintDtsu666.ChannelId.METER_ACTIVE_POWER_L3,
 						phaseRotation.channelActivePowerL3(), Scaling.POWER));
 
-		// Start with ratio 1 so values are published even before IrAt/UrAt are read.
+		// No ratio is known until IrAt and UrAt have been read once; until then the
+		// scaled channels stay empty (KDK 2PUCT behaviour), so a CT-connected meter
+		// never publishes secondary-side values after start.
+		this.lastCtRatio = null;
+		this.lastPtRatio = null;
 		this.updateRatios();
 
 		this.getIrAtChannel().onSetNextValue(value -> {
@@ -220,37 +228,49 @@ public class MeterChintDtsu666Impl extends AbstractOpenemsModbusComponent
 	}
 
 	/**
-	 * Updates CT_RATIO and PT_RATIO from the raw IrAt/UrAt registers. A missing,
-	 * failed or zero register falls back to 1, so direct-connect meters read
-	 * exactly as without scaling.
+	 * Updates CT_RATIO and PT_RATIO from the raw IrAt/UrAt registers. A failed
+	 * read (null) keeps the last good ratio, or no ratio if none was read yet. A
+	 * register that reads 0 means direct connection, i.e. ratio 1.
 	 */
 	private void updateRatios() {
-		this._setCtRatio(toCtRatio(this.getIrAtChannel().getNextValue().get()));
-		this._setPtRatio(toPtRatio(this.getUrAtChannel().getNextValue().get()));
+		this.lastCtRatio = nextCtRatio(this.getIrAtChannel().getNextValue().get(), this.lastCtRatio);
+		this.lastPtRatio = nextPtRatio(this.getUrAtChannel().getNextValue().get(), this.lastPtRatio);
+		this._setCtRatio(this.lastCtRatio);
+		this._setPtRatio(this.lastPtRatio);
 	}
 
 	/**
-	 * Converts a raw IrAt register value to the effective CT ratio.
+	 * Calculates the effective CT ratio from a raw IrAt register value.
 	 *
-	 * @param irAt the raw IrAt value, may be null
-	 * @return the CT ratio; 1 if irAt is null or not positive
+	 * @param irAt the raw IrAt value; null if the read failed or has not happened
+	 * @param last the last good CT ratio; null if none was read yet
+	 * @return the CT ratio: {@code last} if irAt is null, 1 if irAt is not
+	 *         positive, irAt otherwise
 	 */
-	protected static int toCtRatio(Integer irAt) {
-		if (irAt == null || irAt <= 0) {
-			return CT_RATIO_FALLBACK;
+	protected static Integer nextCtRatio(Integer irAt, Integer last) {
+		if (irAt == null) {
+			return last;
+		}
+		if (irAt <= 0) {
+			return CT_RATIO_DIRECT;
 		}
 		return irAt;
 	}
 
 	/**
-	 * Converts a raw UrAt register value (x 0.1) to the effective PT ratio.
+	 * Calculates the effective PT ratio from a raw UrAt register value (x 0.1).
 	 *
-	 * @param urAt the raw UrAt value, may be null
-	 * @return the PT ratio; 1.0 if urAt is null or not positive
+	 * @param urAt the raw UrAt value; null if the read failed or has not happened
+	 * @param last the last good PT ratio; null if none was read yet
+	 * @return the PT ratio: {@code last} if urAt is null, 1.0 if urAt is not
+	 *         positive, urAt / 10 otherwise
 	 */
-	protected static double toPtRatio(Integer urAt) {
-		if (urAt == null || urAt <= 0) {
-			return PT_RATIO_FALLBACK;
+	protected static Double nextPtRatio(Integer urAt, Double last) {
+		if (urAt == null) {
+			return last;
+		}
+		if (urAt <= 0) {
+			return PT_RATIO_DIRECT;
 		}
 		return urAt / 10.0;
 	}
@@ -270,10 +290,11 @@ public class MeterChintDtsu666Impl extends AbstractOpenemsModbusComponent
 	private void applyRatio(ScaledChannel scaledChannel) {
 		IntegerReadChannel source = this.channel(scaledChannel.source());
 		var value = source.getNextValue().get();
+		var ct = this.lastCtRatio;
+		var pt = this.lastPtRatio;
 		Integer result = null;
-		if (value != null) {
-			var ct = Optional.ofNullable(this.getCtRatioChannel().getNextValue().get()).orElse(CT_RATIO_FALLBACK);
-			var pt = Optional.ofNullable(this.getPtRatioChannel().getNextValue().get()).orElse(PT_RATIO_FALLBACK);
+		// Publish nothing until both ratios have been read once.
+		if (value != null && ct != null && pt != null) {
 			var factor = switch (scaledChannel.scaling()) {
 			case VOLTAGE -> pt;
 			case CURRENT -> (double) ct;

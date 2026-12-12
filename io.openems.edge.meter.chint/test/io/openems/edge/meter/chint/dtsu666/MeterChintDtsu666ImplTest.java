@@ -2,6 +2,7 @@ package io.openems.edge.meter.chint.dtsu666;
 
 import static io.openems.common.types.MeterType.GRID;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -238,15 +239,73 @@ public class MeterChintDtsu666ImplTest {
 	}
 
 	@Test
+	public void testNoValuesBeforeFirstRatioRead() throws Exception {
+		// Ratio registers 0x0006/0x0007 are not available (read fails): the meter
+		// must publish no current, voltage or power instead of secondary values.
+		new ComponentTest(new MeterChintDtsu666Impl()) //
+				.addReference("setModbus", new DummyModbusBridge("modbus0") //
+						.withInputRegisters(0x2006, //
+								0x4510, 0x5000, //
+								0x4510, 0x7000, //
+								0x4510, 0x3000, //
+								0x45A4, 0x1000, //
+								0x4592, 0xE000, //
+								0x4580, 0x2000, //
+								0x46DE, 0xA800, //
+								0x4623, 0xC000, //
+								0x462A, 0x2800, //
+								0x45DE, 0xD000) //
+						.withInputRegisters(0x202A, //
+								0x4466, 0x0000) //
+						.withInputRegisters(0x2044, //
+								0x459C, 0x4C00) //
+						.withInputRegisters(0x4000, //
+								0x45B1, 0x71DF)) //
+				.activate(defaultConfig()) //
+				.next(new TestCase()) //
+				.next(new TestCase() //
+						.output(MeterChintDtsu666.ChannelId.IR_AT, null) //
+						.output(MeterChintDtsu666.ChannelId.UR_AT, null) //
+						.output(MeterChintDtsu666.ChannelId.CT_RATIO, null) //
+						.output(MeterChintDtsu666.ChannelId.PT_RATIO, null) //
+						// secondary values are read ...
+						.output(MeterChintDtsu666.ChannelId.METER_CURRENT_L1, 5250) //
+						.output(MeterChintDtsu666.ChannelId.METER_VOLTAGE_L1, 230900) //
+						.output(MeterChintDtsu666.ChannelId.METER_ACTIVE_POWER, 2850) //
+						// ... but not published
+						.output(ElectricityMeter.ChannelId.CURRENT_L1, null) //
+						.output(ElectricityMeter.ChannelId.CURRENT_L2, null) //
+						.output(ElectricityMeter.ChannelId.CURRENT_L3, null) //
+						.output(ElectricityMeter.ChannelId.CURRENT, null) //
+						.output(ElectricityMeter.ChannelId.VOLTAGE_L1, null) //
+						.output(ElectricityMeter.ChannelId.VOLTAGE, null) //
+						.output(ElectricityMeter.ChannelId.ACTIVE_POWER, null) //
+						.output(ElectricityMeter.ChannelId.ACTIVE_POWER_L1, null) //
+						// unscaled channels are still published
+						.output(ElectricityMeter.ChannelId.FREQUENCY, 50015) //
+						.output(MeterChintDtsu666.ChannelId.TOTAL_POWER_FACTOR, 920)) //
+				.deactivate();
+	}
+
+	@Test
 	public void testRatioConversion() {
-		assertEquals(1, MeterChintDtsu666Impl.toCtRatio(null));
-		assertEquals(1, MeterChintDtsu666Impl.toCtRatio(0));
-		assertEquals(1, MeterChintDtsu666Impl.toCtRatio(-5));
-		assertEquals(60, MeterChintDtsu666Impl.toCtRatio(60));
-		assertEquals(1.0, MeterChintDtsu666Impl.toPtRatio(null), 0.0);
-		assertEquals(1.0, MeterChintDtsu666Impl.toPtRatio(0), 0.0);
-		assertEquals(1.0, MeterChintDtsu666Impl.toPtRatio(10), 0.0);
-		assertEquals(100.0, MeterChintDtsu666Impl.toPtRatio(1000), 0.0);
+		// not read yet: no ratio
+		assertNull(MeterChintDtsu666Impl.nextCtRatio(null, null));
+		assertNull(MeterChintDtsu666Impl.nextPtRatio(null, null));
+		// valid reads
+		assertEquals(Integer.valueOf(60), MeterChintDtsu666Impl.nextCtRatio(60, null));
+		assertEquals(Double.valueOf(1.0), MeterChintDtsu666Impl.nextPtRatio(10, null));
+		assertEquals(Double.valueOf(100.0), MeterChintDtsu666Impl.nextPtRatio(1000, null));
+		// failed read after a good one keeps the last good ratio
+		assertEquals(Integer.valueOf(60), MeterChintDtsu666Impl.nextCtRatio(null, 60));
+		assertEquals(Double.valueOf(100.0), MeterChintDtsu666Impl.nextPtRatio(null, 100.0));
+		// 0 (or negative) means direct connection
+		assertEquals(Integer.valueOf(1), MeterChintDtsu666Impl.nextCtRatio(0, null));
+		assertEquals(Integer.valueOf(1), MeterChintDtsu666Impl.nextCtRatio(0, 60));
+		assertEquals(Integer.valueOf(1), MeterChintDtsu666Impl.nextCtRatio(-5, null));
+		assertEquals(Double.valueOf(1.0), MeterChintDtsu666Impl.nextPtRatio(0, null));
+		// a new good read replaces the last one
+		assertEquals(Integer.valueOf(40), MeterChintDtsu666Impl.nextCtRatio(40, 60));
 	}
 
 	@Test

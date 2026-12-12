@@ -30,14 +30,14 @@ public interface MeterChintDtsu666 extends ElectricityMeter, OpenemsComponent, M
 		UR_AT(Doc.of(OpenemsType.INTEGER) //
 				.text("Raw PT ratio register UrAt (0x0007), value x 0.1")), //
 		/**
-		 * Effective CT ratio applied to current and power. Falls back to 1 when IrAt
-		 * is not (yet) read, failed or reads 0.
+		 * Effective CT ratio applied to current and power. Empty until IrAt has been
+		 * read once; a later failed read keeps the last good value; 0 means 1.
 		 */
 		CT_RATIO(Doc.of(OpenemsType.INTEGER) //
 				.text("Effective CT ratio applied to current and power (1 = direct connection)")), //
 		/**
-		 * Effective PT ratio applied to voltage and power. Falls back to 1.0 when UrAt
-		 * is not (yet) read, failed or reads 0.
+		 * Effective PT ratio applied to voltage and power. Empty until UrAt has been
+		 * read once; a later failed read keeps the last good value; 0 means 1.0.
 		 */
 		PT_RATIO(Doc.of(OpenemsType.DOUBLE) //
 				.text("Effective PT ratio applied to voltage and power (1.0 = direct connection)")), //
