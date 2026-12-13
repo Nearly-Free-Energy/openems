@@ -33,6 +33,7 @@ import io.openems.edge.bridge.modbus.api.element.FloatDoublewordElement;
 import io.openems.edge.bridge.modbus.api.element.UnsignedWordElement;
 import io.openems.edge.bridge.modbus.api.task.FC3ReadRegistersTask;
 import io.openems.edge.bridge.modbus.api.task.FC4ReadInputRegistersTask;
+import io.openems.edge.bridge.modbus.api.task.Task.ExecuteState;
 import io.openems.edge.common.channel.DoubleReadChannel;
 import io.openems.edge.common.channel.LongReadChannel;
 import io.openems.edge.common.component.OpenemsComponent;
@@ -69,6 +70,14 @@ public class MeterChintDtsu666Impl extends AbstractOpenemsModbusComponent
 	 */
 	private static final int DEFAULT_RATIO_REREAD_INTERVAL = 100;
 
+	/**
+	 * With ratio source METER, the ratio registers are no longer read after this
+	 * many consecutive failed reads (Modbus error or exception, e.g. a unit that
+	 * does not answer FC3 at 0x0006). The last good ratio is kept; if there never
+	 * was one, current, voltage and power stay unpublished.
+	 */
+	protected static final int MAX_CONSECUTIVE_RATIO_READ_FAILURES = 3;
+
 	private final Logger log = LoggerFactory.getLogger(MeterChintDtsu666Impl.class);
 
 	private Config config;
@@ -84,6 +93,8 @@ public class MeterChintDtsu666Impl extends AbstractOpenemsModbusComponent
 	private FC3ReadRegistersTask ratioTask = null;
 	private boolean ratioTaskActive = false;
 	private int lowReadsSinceRatioRead = 0;
+	private int consecutiveRatioReadFailures = 0;
+	private boolean ratioReadStopped = false;
 
 	@Override
 	@Reference(//
@@ -158,6 +169,8 @@ public class MeterChintDtsu666Impl extends AbstractOpenemsModbusComponent
 		this.ratioTask = null;
 		this.ratioTaskActive = false;
 		this.lowReadsSinceRatioRead = 0;
+		this.consecutiveRatioReadFailures = 0;
+		this.ratioReadStopped = false;
 
 		if (this.isPlainDirectConnect()) {
 			this.modbusProtocol = this.defineDirectModbusProtocol();
@@ -244,7 +257,7 @@ public class MeterChintDtsu666Impl extends AbstractOpenemsModbusComponent
 		if (this.config.ratioSource() == RatioSource.METER) {
 			// CT ratio (IrAt) and PT ratio (UrAt, x 0.1) holding registers, FC3 per the
 			// Chint DTSU666 user manual, Table 11. Read at start, then re-read rarely.
-			this.ratioTask = new FC3ReadRegistersTask(0x0006, Priority.LOW, //
+			this.ratioTask = new FC3ReadRegistersTask(this::onRatioTaskExecuted, 0x0006, Priority.LOW, //
 					m(MeterChintDtsu666.ChannelId.IR_AT, new UnsignedWordElement(0x0006)), //
 					m(MeterChintDtsu666.ChannelId.UR_AT, new UnsignedWordElement(0x0007)));
 			modbusProtocol.addTask(this.ratioTask);
@@ -340,11 +353,61 @@ public class MeterChintDtsu666Impl extends AbstractOpenemsModbusComponent
 	}
 
 	/**
+	 * Called after each execution of the ratio task (ratio source METER). Counts
+	 * consecutive failed reads; after
+	 * {@link #MAX_CONSECUTIVE_RATIO_READ_FAILURES} the ratio task is removed for
+	 * good, so a meter that does not answer the ratio read is not polled with
+	 * failing reads forever.
+	 *
+	 * @param state the {@link ExecuteState} of the ratio task
+	 */
+	private void onRatioTaskExecuted(ExecuteState state) {
+		if (this.ratioReadStopped) {
+			return;
+		}
+		if (state instanceof ExecuteState.Ok) {
+			this.consecutiveRatioReadFailures = 0;
+		} else if (state instanceof ExecuteState.Error) {
+			this.consecutiveRatioReadFailures++;
+			if (this.consecutiveRatioReadFailures >= MAX_CONSECUTIVE_RATIO_READ_FAILURES) {
+				this.stopRatioRead();
+			}
+		}
+	}
+
+	private void stopRatioRead() {
+		this.ratioReadStopped = true;
+		if (this.ratioTaskActive && this.modbusProtocol != null) {
+			this.modbusProtocol.removeTask(this.ratioTask);
+		}
+		this.ratioTaskActive = false;
+		this.logWarn(this.log, "CT/PT ratio registers 0x0006/0x0007 (FC3) failed " //
+				+ this.consecutiveRatioReadFailures + " times in a row; not reading them again. " //
+				+ (this.lastCtRatio != null && this.lastPtRatio != null //
+						? "Keeping CT ratio [" + this.lastCtRatio + "], PT ratio [" + this.lastPtRatio + "]" //
+						: "No ratio was ever read; not publishing current, voltage or power") //
+				+ ". Use ratio source CONFIG for this meter.");
+	}
+
+	/**
+	 * True once the ratio read was stopped after too many failed reads. For tests.
+	 *
+	 * @return true if the ratio registers are no longer read
+	 */
+	boolean isRatioReadStopped() {
+		return this.ratioReadStopped;
+	}
+
+	/**
 	 * Called when IrAt or UrAt got a new value (ratio source METER). Updates the
 	 * ratios; after a fully valid read the ratio task is removed until the next
 	 * re-read is due.
 	 */
 	private void onRatioRegisterUpdate() {
+		if (this.ratioReadStopped) {
+			// Ignore a late read (or invalidation) after the ratio read was stopped
+			return;
+		}
 		var irAt = this.getIrAtChannel().getNextValue().get();
 		var urAt = this.getUrAtChannel().getNextValue().get();
 		this.lastCtRatio = nextCtRatio(irAt, this.lastCtRatio);
@@ -366,7 +429,7 @@ public class MeterChintDtsu666Impl extends AbstractOpenemsModbusComponent
 	 * re-read is due (ratio source METER only).
 	 */
 	private void onLowPriorityRead() {
-		if (this.ratioTask == null || this.ratioTaskActive || this.modbusProtocol == null) {
+		if (this.ratioTask == null || this.ratioTaskActive || this.ratioReadStopped || this.modbusProtocol == null) {
 			return;
 		}
 		this.lowReadsSinceRatioRead++;

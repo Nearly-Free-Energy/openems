@@ -1,10 +1,15 @@
 package io.openems.edge.meter.chint.dtsu666;
 
 import static io.openems.common.types.MeterType.GRID;
+import static io.openems.common.utils.ReflectionUtils.getValueViaReflection;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
+
+import com.ghgande.j2mod.modbus.procimg.SimpleProcessImage;
 
 import io.openems.common.channel.Level;
 import io.openems.edge.bridge.modbus.api.ModbusComponent;
@@ -47,6 +52,21 @@ public class MeterChintDtsu666ImplTest {
 			bridge.withRegisters(0x0006, irAt, urAt);
 		}
 		return bridge;
+	}
+
+	/**
+	 * Removes the ratio holding registers 0x0006/0x0007 from the dummy bridge, so
+	 * the next FC3 ratio read fails with a Modbus exception (illegal data address)
+	 * and its elements are invalidated, as with a real meter that does not answer.
+	 *
+	 * @param bridge the {@link DummyModbusBridge}
+	 */
+	private static void removeRatioRegisters(DummyModbusBridge bridge) throws Exception {
+		SimpleProcessImage processImage = getValueViaReflection(bridge, "processImage");
+		var irAt = processImage.getRegister(0x0006);
+		var urAt = processImage.getRegister(0x0007);
+		processImage.removeRegister(irAt);
+		processImage.removeRegister(urAt);
 	}
 
 	private static MyConfig.Builder config() {
@@ -303,6 +323,96 @@ public class MeterChintDtsu666ImplTest {
 				.output(ElectricityMeter.ChannelId.CURRENT_L1, 315000) //
 				.output(ElectricityMeter.ChannelId.ACTIVE_POWER, 171000) //
 				.output(ElectricityMeter.ChannelId.VOLTAGE_L1, 230900)) //
+				.deactivate();
+	}
+
+	@Test
+	public void testMeterRatioReadStopsAfterRepeatedModbusErrors() throws Exception {
+		// The meter does not answer FC3 at 0x0006 (Modbus exception). The LOW slot
+		// alternates energy (odd cycles) and ratio (even cycles), so the ratio read
+		// fails in cycles 2, 4 and 6 and is stopped after the third failure.
+		final var n = MeterChintDtsu666Impl.MAX_CONSECUTIVE_RATIO_READ_FAILURES;
+		var sut = new MeterChintDtsu666Impl();
+		var bridge = bridge(null, null);
+		var test = new ComponentTest(sut) //
+				.addReference("setModbus", bridge) //
+				.activate(meterConfig());
+		for (var cycle = 1; cycle < 2 * n; cycle++) {
+			test.next(new TestCase("cycle " + cycle) //
+					.output(MeterChintDtsu666.ChannelId.CT_RATIO, null) //
+					.output(ElectricityMeter.ChannelId.CURRENT_L1, null) //
+					.output(ElectricityMeter.ChannelId.ACTIVE_POWER, null));
+			assertFalse(sut.isRatioReadStopped(), "stopped too early, cycle " + cycle);
+		}
+		test.next(new TestCase("cycle " + 2 * n + ": failure " + n));
+		assertTrue(sut.isRatioReadStopped());
+
+		// The meter would now answer, but the ratio is never read again: no current,
+		// voltage or power is published, while the unscaled channels still are.
+		bridge.withRegisters(0x0006, 60, 10);
+		for (var i = 0; i < 6; i++) {
+			test.next(new TestCase());
+		}
+		test.next(new TestCase("after stop") //
+				.output(MeterChintDtsu666.ChannelId.IR_AT, null) //
+				.output(MeterChintDtsu666.ChannelId.CT_RATIO, null) //
+				.output(MeterChintDtsu666.ChannelId.PT_RATIO, null) //
+				.output(MeterChintDtsu666.ChannelId.METER_CURRENT_L1, 5250.0) //
+				.output(ElectricityMeter.ChannelId.CURRENT_L1, null) //
+				.output(ElectricityMeter.ChannelId.VOLTAGE_L1, null) //
+				.output(ElectricityMeter.ChannelId.ACTIVE_POWER, null) //
+				.output(ElectricityMeter.ChannelId.ACTIVE_CONSUMPTION_ENERGY, null) //
+				.output(ElectricityMeter.ChannelId.FREQUENCY, 50015) //
+				.output(MeterChintDtsu666.ChannelId.TOTAL_POWER_FACTOR, 920)) //
+				.deactivate();
+	}
+
+	@Test
+	public void testMeterGoodReadThenModbusErrorKeepsLastRatioAndStops() throws Exception {
+		var sut = new MeterChintDtsu666Impl();
+		sut.setRatioReReadInterval(1); // re-read after every energy read
+		var bridge = bridge(60, 10);
+		var test = new ComponentTest(sut) //
+				.addReference("setModbus", bridge) //
+				.activate(meterConfig()) //
+				.next(new TestCase("cycle 1: energy, no ratio yet") //
+						.output(ElectricityMeter.ChannelId.CURRENT_L1, null) //
+						.output(ElectricityMeter.ChannelId.ACTIVE_POWER, null)) //
+				.next(new TestCase("cycle 2: good ratio read") //
+						.output(MeterChintDtsu666.ChannelId.IR_AT, 60) //
+						.output(MeterChintDtsu666.ChannelId.CT_RATIO, 60) //
+						.output(ElectricityMeter.ChannelId.CURRENT_L1, 315000) //
+						.output(ElectricityMeter.ChannelId.ACTIVE_POWER, 171000));
+
+		// The ratio registers stop answering: every re-read is a Modbus exception,
+		// which invalidates IrAt/UrAt to null. Values stay scaled by the last good
+		// ratio after every failure, never null and never x1.
+		removeRatioRegisters(bridge);
+		var cycles = 0;
+		while (!sut.isRatioReadStopped()) {
+			test.next(new TestCase("failing re-read, cycle " + (3 + cycles)) //
+					.output(MeterChintDtsu666.ChannelId.CT_RATIO, 60) //
+					.output(MeterChintDtsu666.ChannelId.PT_RATIO, 1.0) //
+					.output(ElectricityMeter.ChannelId.CURRENT_L1, 315000) //
+					.output(ElectricityMeter.ChannelId.ACTIVE_POWER, 171000) //
+					.output(ElectricityMeter.ChannelId.VOLTAGE_L1, 230900));
+			cycles++;
+			assertTrue(cycles <= 4 * MeterChintDtsu666Impl.MAX_CONSECUTIVE_RATIO_READ_FAILURES,
+					"ratio read was not stopped");
+		}
+
+		// Stopped: a meter that would now report CT 40 is not read again; the last
+		// good ratio stays.
+		bridge.withRegisters(0x0006, 40, 10);
+		for (var i = 0; i < 6; i++) {
+			test.next(new TestCase());
+		}
+		test.next(new TestCase("after stop") //
+				.output(MeterChintDtsu666.ChannelId.IR_AT, null) //
+				.output(MeterChintDtsu666.ChannelId.CT_RATIO, 60) //
+				.output(MeterChintDtsu666.ChannelId.PT_RATIO, 1.0) //
+				.output(ElectricityMeter.ChannelId.CURRENT_L1, 315000) //
+				.output(ElectricityMeter.ChannelId.ACTIVE_POWER, 171000)) //
 				.deactivate();
 	}
 

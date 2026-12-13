@@ -101,7 +101,8 @@ Additional configuration:
 * *No values before the first ratio read*: current, voltage and active power stay empty until both ratios have been read once, so a CT-connected meter never publishes secondary-side values after start. Frequency and power factor are published from the first read.
 * Once a ratio has been read, a later failed read keeps the last good ratio. A value outside the ranges above (e.g. `0xFFFF`) counts as a failed read.
 * A ratio register that reads `0` means direct connection (ratio `1`).
-* Only use `METER` after checking that the unit answers `FC3` at `0x0006`: if it does not, the Modbus read fails, the component is marked as faulty and current, voltage and power are never published.
+* After 3 failed ratio reads in a row (Modbus error or exception, e.g. the unit does not answer `FC3` at `0x0006`), the ratio registers are not read again until the component is restarted, and one warning is logged. The last good ratio is kept; if no ratio was ever read, current, voltage and power stay empty. This stops a unit that rejects the read from being polled with failing reads (and flagged as faulty) forever.
+* Only use `METER` after checking that the unit answers `FC3` at `0x0006`: if it does not, current, voltage and power are never published; use `CONFIG` for such a unit.
 
 Scaling (both sources)::
 * The effective ratios are published as `CtRatio` (integer) and `PtRatio` (decimal).
