@@ -16,6 +16,16 @@ public interface MeterChintDtsu666 extends ElectricityMeter, OpenemsComponent, M
 	public enum ChannelId implements io.openems.edge.common.channel.ChannelId {
 		TOTAL_POWER_FACTOR(Doc.of(OpenemsType.INTEGER)//
 				.unit(Unit.NONE)), //
+		/**
+		 * Power factor L1 (registers 0x202C-0x2030, after phase rotation), scale 1000
+		 * = 1.000. Not scaled by the CT/PT ratio.
+		 */
+		POWER_FACTOR_L1(Doc.of(OpenemsType.INTEGER) //
+				.unit(Unit.NONE)), //
+		POWER_FACTOR_L2(Doc.of(OpenemsType.INTEGER) //
+				.unit(Unit.NONE)), //
+		POWER_FACTOR_L3(Doc.of(OpenemsType.INTEGER) //
+				.unit(Unit.NONE)), //
 
 		/**
 		 * Raw value of holding register 0x0006 (IrAt): current transformer ratio,
@@ -70,11 +80,28 @@ public interface MeterChintDtsu666 extends ElectricityMeter, OpenemsComponent, M
 				.unit(Unit.WATT)), //
 		METER_ACTIVE_POWER_L3(Doc.of(OpenemsType.DOUBLE) //
 				.unit(Unit.WATT)), //
+		// Reactive power (0x201A-0x2020): like active power, "invert" is ALREADY
+		// applied; the CT/PT ratio is not.
+		METER_REACTIVE_POWER(Doc.of(OpenemsType.DOUBLE) //
+				.unit(Unit.VOLT_AMPERE_REACTIVE)), //
+		METER_REACTIVE_POWER_L1(Doc.of(OpenemsType.DOUBLE) //
+				.unit(Unit.VOLT_AMPERE_REACTIVE)), //
+		METER_REACTIVE_POWER_L2(Doc.of(OpenemsType.DOUBLE) //
+				.unit(Unit.VOLT_AMPERE_REACTIVE)), //
+		METER_REACTIVE_POWER_L3(Doc.of(OpenemsType.DOUBLE) //
+				.unit(Unit.VOLT_AMPERE_REACTIVE)), //
 		/**
 		 * Total import energy as read from 0x4000, unscaled. Published to the
 		 * standard energy channel only while CT x PT = 1 (microgrid-gateway#136).
 		 */
 		METER_ACTIVE_ENERGY(Doc.of(OpenemsType.LONG) //
+				.unit(Unit.CUMULATED_WATT_HOURS)), //
+		/**
+		 * Total export (reverse) energy as read from 0x1028 (ExpEp), unscaled.
+		 * Published to the standard energy channel only while CT x PT = 1, like
+		 * {@link #METER_ACTIVE_ENERGY} (microgrid-gateway#136).
+		 */
+		METER_ACTIVE_EXPORT_ENERGY(Doc.of(OpenemsType.LONG) //
 				.unit(Unit.CUMULATED_WATT_HOURS)), //
 		;
 

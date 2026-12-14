@@ -41,6 +41,7 @@ import io.openems.edge.common.modbusslave.ModbusSlave;
 import io.openems.edge.common.modbusslave.ModbusSlaveNatureTable;
 import io.openems.edge.common.modbusslave.ModbusSlaveTable;
 import io.openems.edge.common.taskmanager.Priority;
+import io.openems.edge.common.type.Phase.SinglePhase;
 import io.openems.edge.meter.api.ElectricityMeter;
 import io.openems.edge.meter.api.PhaseRotation;
 
@@ -207,12 +208,22 @@ public class MeterChintDtsu666Impl extends AbstractOpenemsModbusComponent
 						m(phaseRotation.channelActivePowerL2(), new FloatDoublewordElement(0x2016),
 								SCALE_FACTOR_MINUS_1_AND_INVERT_IF_TRUE(invert)), //
 						m(phaseRotation.channelActivePowerL3(), new FloatDoublewordElement(0x2018),
+								SCALE_FACTOR_MINUS_1_AND_INVERT_IF_TRUE(invert)), //
+						m(ElectricityMeter.ChannelId.REACTIVE_POWER, new FloatDoublewordElement(0x201A),
+								SCALE_FACTOR_MINUS_1_AND_INVERT_IF_TRUE(invert)), //
+						m(this.reactivePowerChannel(SinglePhase.L1), new FloatDoublewordElement(0x201C),
+								SCALE_FACTOR_MINUS_1_AND_INVERT_IF_TRUE(invert)), //
+						m(this.reactivePowerChannel(SinglePhase.L2), new FloatDoublewordElement(0x201E),
+								SCALE_FACTOR_MINUS_1_AND_INVERT_IF_TRUE(invert)), //
+						m(this.reactivePowerChannel(SinglePhase.L3), new FloatDoublewordElement(0x2020),
 								SCALE_FACTOR_MINUS_1_AND_INVERT_IF_TRUE(invert))), //
 				this.powerFactorTask(), //
 				this.frequencyTask());
 
 		modbusProtocol.addTask(new FC4ReadInputRegistersTask(0x4000, Priority.LOW, //
 				m(this.energyChannel(), new FloatDoublewordElement(0x4000), SCALE_FACTOR_3)));
+		modbusProtocol.addTask(new FC4ReadInputRegistersTask(0x1028, Priority.LOW, //
+				m(this.exportEnergyChannel(), new FloatDoublewordElement(0x1028), SCALE_FACTOR_3)));
 
 		return modbusProtocol;
 	}
@@ -247,6 +258,14 @@ public class MeterChintDtsu666Impl extends AbstractOpenemsModbusComponent
 						m(MeterChintDtsu666.ChannelId.METER_ACTIVE_POWER_L2, new FloatDoublewordElement(0x2016),
 								SCALE_FACTOR_MINUS_1_AND_INVERT_IF_TRUE(invert)), //
 						m(MeterChintDtsu666.ChannelId.METER_ACTIVE_POWER_L3, new FloatDoublewordElement(0x2018),
+								SCALE_FACTOR_MINUS_1_AND_INVERT_IF_TRUE(invert)), //
+						m(MeterChintDtsu666.ChannelId.METER_REACTIVE_POWER, new FloatDoublewordElement(0x201A),
+								SCALE_FACTOR_MINUS_1_AND_INVERT_IF_TRUE(invert)), //
+						m(MeterChintDtsu666.ChannelId.METER_REACTIVE_POWER_L1, new FloatDoublewordElement(0x201C),
+								SCALE_FACTOR_MINUS_1_AND_INVERT_IF_TRUE(invert)), //
+						m(MeterChintDtsu666.ChannelId.METER_REACTIVE_POWER_L2, new FloatDoublewordElement(0x201E),
+								SCALE_FACTOR_MINUS_1_AND_INVERT_IF_TRUE(invert)), //
+						m(MeterChintDtsu666.ChannelId.METER_REACTIVE_POWER_L3, new FloatDoublewordElement(0x2020),
 								SCALE_FACTOR_MINUS_1_AND_INVERT_IF_TRUE(invert))), //
 				this.powerFactorTask(), //
 				this.frequencyTask(), //
@@ -262,7 +281,14 @@ public class MeterChintDtsu666Impl extends AbstractOpenemsModbusComponent
 					m(MeterChintDtsu666.ChannelId.UR_AT, new UnsignedWordElement(0x0007)));
 			modbusProtocol.addTask(this.ratioTask);
 			this.ratioTaskActive = true;
+		}
+		// Added after the ratio task, so the first ratio read still happens in the
+		// second cycle.
+		modbusProtocol.addTask(new FC4ReadInputRegistersTask(0x1028, Priority.LOW, //
+				m(MeterChintDtsu666.ChannelId.METER_ACTIVE_EXPORT_ENERGY, new FloatDoublewordElement(0x1028),
+						SCALE_FACTOR_3)));
 
+		if (this.config.ratioSource() == RatioSource.METER) {
 			this.getIrAtChannel().onSetNextValue(value -> this.onRatioRegisterUpdate());
 			this.getUrAtChannel().onSetNextValue(value -> this.onRatioRegisterUpdate());
 		} else {
@@ -282,7 +308,41 @@ public class MeterChintDtsu666Impl extends AbstractOpenemsModbusComponent
 
 	private FC4ReadInputRegistersTask powerFactorTask() {
 		return new FC4ReadInputRegistersTask(0x202A, Priority.HIGH, //
-				m(MeterChintDtsu666.ChannelId.TOTAL_POWER_FACTOR, new FloatDoublewordElement(0x202A), DIRECT_1_TO_1));
+				m(MeterChintDtsu666.ChannelId.TOTAL_POWER_FACTOR, new FloatDoublewordElement(0x202A), DIRECT_1_TO_1), //
+				m(this.powerFactorChannel(SinglePhase.L1), new FloatDoublewordElement(0x202C), DIRECT_1_TO_1), //
+				m(this.powerFactorChannel(SinglePhase.L2), new FloatDoublewordElement(0x202E), DIRECT_1_TO_1), //
+				m(this.powerFactorChannel(SinglePhase.L3), new FloatDoublewordElement(0x2030), DIRECT_1_TO_1));
+	}
+
+	/**
+	 * Gets the reactive power channel for a meter terminal after applying the
+	 * {@link PhaseRotation}. {@link PhaseRotation} has no helper for reactive
+	 * power.
+	 *
+	 * @param meterPhase the phase as wired at the meter
+	 * @return the {@link ElectricityMeter.ChannelId}
+	 */
+	private ElectricityMeter.ChannelId reactivePowerChannel(SinglePhase meterPhase) {
+		return switch (this.getPhaseRotation().get(meterPhase)) {
+		case L1 -> ElectricityMeter.ChannelId.REACTIVE_POWER_L1;
+		case L2 -> ElectricityMeter.ChannelId.REACTIVE_POWER_L2;
+		case L3 -> ElectricityMeter.ChannelId.REACTIVE_POWER_L3;
+		};
+	}
+
+	/**
+	 * Gets the power factor channel for a meter terminal after applying the
+	 * {@link PhaseRotation}.
+	 *
+	 * @param meterPhase the phase as wired at the meter
+	 * @return the {@link MeterChintDtsu666.ChannelId}
+	 */
+	private MeterChintDtsu666.ChannelId powerFactorChannel(SinglePhase meterPhase) {
+		return switch (this.getPhaseRotation().get(meterPhase)) {
+		case L1 -> MeterChintDtsu666.ChannelId.POWER_FACTOR_L1;
+		case L2 -> MeterChintDtsu666.ChannelId.POWER_FACTOR_L2;
+		case L3 -> MeterChintDtsu666.ChannelId.POWER_FACTOR_L3;
+		};
 	}
 
 	private FC4ReadInputRegistersTask frequencyTask() {
@@ -294,6 +354,18 @@ public class MeterChintDtsu666Impl extends AbstractOpenemsModbusComponent
 		return this.config.invert() //
 				? ElectricityMeter.ChannelId.ACTIVE_PRODUCTION_ENERGY //
 				: ElectricityMeter.ChannelId.ACTIVE_CONSUMPTION_ENERGY;
+	}
+
+	/**
+	 * The channel for export (reverse) energy: always the opposite of
+	 * {@link #energyChannel()}.
+	 *
+	 * @return the {@link ElectricityMeter.ChannelId}
+	 */
+	private ElectricityMeter.ChannelId exportEnergyChannel() {
+		return this.config.invert() //
+				? ElectricityMeter.ChannelId.ACTIVE_CONSUMPTION_ENERGY //
+				: ElectricityMeter.ChannelId.ACTIVE_PRODUCTION_ENERGY;
 	}
 
 	private enum Scaling {
@@ -338,7 +410,15 @@ public class MeterChintDtsu666Impl extends AbstractOpenemsModbusComponent
 				new ScaledChannel(MeterChintDtsu666.ChannelId.METER_ACTIVE_POWER_L2,
 						phaseRotation.channelActivePowerL2(), Scaling.POWER), //
 				new ScaledChannel(MeterChintDtsu666.ChannelId.METER_ACTIVE_POWER_L3,
-						phaseRotation.channelActivePowerL3(), Scaling.POWER));
+						phaseRotation.channelActivePowerL3(), Scaling.POWER), //
+				new ScaledChannel(MeterChintDtsu666.ChannelId.METER_REACTIVE_POWER,
+						ElectricityMeter.ChannelId.REACTIVE_POWER, Scaling.POWER), //
+				new ScaledChannel(MeterChintDtsu666.ChannelId.METER_REACTIVE_POWER_L1,
+						this.reactivePowerChannel(SinglePhase.L1), Scaling.POWER), //
+				new ScaledChannel(MeterChintDtsu666.ChannelId.METER_REACTIVE_POWER_L2,
+						this.reactivePowerChannel(SinglePhase.L2), Scaling.POWER), //
+				new ScaledChannel(MeterChintDtsu666.ChannelId.METER_REACTIVE_POWER_L3,
+						this.reactivePowerChannel(SinglePhase.L3), Scaling.POWER));
 
 		for (var scaledChannel : this.scaledChannels) {
 			DoubleReadChannel source = this.channel(scaledChannel.source());
@@ -350,6 +430,8 @@ public class MeterChintDtsu666Impl extends AbstractOpenemsModbusComponent
 			this.applyEnergy();
 			this.onLowPriorityRead();
 		});
+		LongReadChannel exportEnergy = this.channel(MeterChintDtsu666.ChannelId.METER_ACTIVE_EXPORT_ENERGY);
+		exportEnergy.onSetNextValue(value -> this.applyEnergy());
 	}
 
 	/**
@@ -550,15 +632,20 @@ public class MeterChintDtsu666Impl extends AbstractOpenemsModbusComponent
 	}
 
 	/**
-	 * Publishes the 0x4000 energy only while CT x PT = 1.
+	 * Publishes the 0x4000 import and 0x1028 export energy only while CT x PT = 1.
 	 */
 	private void applyEnergy() {
-		// TODO(microgrid-gateway#136): it is not yet known whether 0x4000 holds
-		// primary- or secondary-side energy. Until the bench test settles it, energy
-		// is published only while CT x PT = 1 and is null otherwise, so a CT site
-		// never reports energy that may be 60x too low. If 0x4000 turns out to be
+		// TODO(microgrid-gateway#136): it is not yet known whether 0x4000 and 0x1028
+		// hold primary- or secondary-side energy. Until the bench test settles it,
+		// energy is published only while CT x PT = 1 and is null otherwise, so a CT
+		// site never reports energy that may be 60x too low. If they turn out to be
 		// secondary, multiply by CT_RATIO x PT_RATIO here like active power.
-		LongReadChannel source = this.channel(MeterChintDtsu666.ChannelId.METER_ACTIVE_ENERGY);
+		this.applyEnergy(MeterChintDtsu666.ChannelId.METER_ACTIVE_ENERGY, this.energyChannel());
+		this.applyEnergy(MeterChintDtsu666.ChannelId.METER_ACTIVE_EXPORT_ENERGY, this.exportEnergyChannel());
+	}
+
+	private void applyEnergy(MeterChintDtsu666.ChannelId sourceId, ElectricityMeter.ChannelId target) {
+		LongReadChannel source = this.channel(sourceId);
 		var value = source.getNextValue().get();
 		var ct = this.lastCtRatio;
 		var pt = this.lastPtRatio;
@@ -566,7 +653,7 @@ public class MeterChintDtsu666Impl extends AbstractOpenemsModbusComponent
 		if (value != null && ct != null && pt != null && ct * pt == 1.0) {
 			result = value;
 		}
-		this.channel(this.energyChannel()).setNextValue(result);
+		this.channel(target).setNextValue(result);
 	}
 
 	@Override

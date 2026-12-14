@@ -57,7 +57,7 @@ This bundle implements the following OpenEMS Components:
 * OpenemsComponent
 * ModbusSlave
 
-*Description*: Three-phase, four-wire electricity meter via Modbus input registers. This implementation supports `phaseRotation`, maps the total import-energy register to standard OpenEMS cumulative energy channels, and exposes the total power factor as a device-specific channel.
+*Description*: Three-phase, four-wire electricity meter via Modbus input registers. This implementation supports `phaseRotation`, maps the total import- and export-energy registers and the reactive power (total and per phase) to standard OpenEMS channels, and exposes the total and per-phase power factor as device-specific channels.
 
 Unlike the DDSU666 single-phase support in this bundle, DTSU666 uses `FC4` / input registers for the verified live register map.
 
@@ -80,6 +80,13 @@ Unlike the DDSU666 single-phase support in this bundle, DTSU666 uses `FC4` / inp
 * Recommended serial bridge settings are `9600-N-8-2`
 * Total import energy is read from register `0x4000`
 * Total power factor is read from register `0x202A` and exposed as an integer-style OpenEMS value with scale `1000 = 1.000`
+
+*Additional registers (microgrid-gateway#142), from the Chint DTSU666 manual, Table 11; still to be confirmed on a real meter*:
+
+* Reactive power total and per phase (`Qt`, `Qa`, `Qb`, `Qc`): `0x201A`-`0x2020`, value x 0.1 var, mapped to `ReactivePower` and `ReactivePowerL1..3` (with `invert` and `phaseRotation` applied)
+* Power factor per phase (`PFa`, `PFb`, `PFc`): `0x202C`-`0x2030`, scale `1000 = 1.000`, exposed as `PowerFactorL1..3` (with `phaseRotation` applied; not inverted)
+* Total export (reverse) active energy (`ExpEp`): `0x1028`, kWh. It goes to the energy channel opposite the import energy: `ActiveProductionEnergy`, or `ActiveConsumptionEnergy` with `invert`
+* The manual lists these registers for `FC3`; the driver reads them with `FC4` like the rest of the verified live map. Check both on the bench.
 
 *CT / PT ratio handling*:
 
@@ -106,10 +113,10 @@ Additional configuration:
 
 Scaling (both sources)::
 * The effective ratios are published as `CtRatio` (integer) and `PtRatio` (decimal).
-* Current is multiplied by `CtRatio`, voltage by `PtRatio`, and active power (total and per phase) by `CtRatio x PtRatio`. The unscaled secondary values are kept as decimals in the `MeterVoltageL1..3`, `MeterCurrentL1..3` and `MeterActivePower`, `MeterActivePowerL1..3` channels (power with `invert` already applied), and are scaled before rounding.
+* Current is multiplied by `CtRatio`, voltage by `PtRatio`, and active and reactive power (total and per phase) by `CtRatio x PtRatio`. The unscaled secondary values are kept as decimals in the `MeterVoltageL1..3`, `MeterCurrentL1..3`, `MeterActivePower`, `MeterActivePowerL1..3`, `MeterReactivePower` and `MeterReactivePowerL1..3` channels (power with `invert` already applied), and are scaled before rounding.
 * If a scaled value does not fit the channel's integer range, nothing is published and a warning is logged.
-* Frequency and power factor are not scaled.
-* *Energy*: it is not yet confirmed whether register `0x4000` holds primary- or secondary-side energy (bench test: Nearly-Free-Energy/microgrid-gateway#136). Until that is settled, energy is published only while `CtRatio x PtRatio = 1`; with any other ratio the energy channel stays empty, and the raw value is visible in `MeterActiveEnergy`.
+* Frequency and power factor (total and per phase) are not scaled.
+* *Energy*: it is not yet confirmed whether registers `0x4000` (import) and `0x1028` (export) hold primary- or secondary-side energy (bench test: Nearly-Free-Energy/microgrid-gateway#136). Until that is settled, energy is published only while `CtRatio x PtRatio = 1`; with any other ratio the energy channels stay empty, and the raw values are visible in `MeterActiveEnergy` and `MeterActiveExportEnergy`.
 
 Example: a 300/5 A current transformer has `IrAt = 60` (or `ctRatio = 60`); a secondary current of 5.25 A is then published as 315 A, and a secondary power of 2850 W as 171 kW.
 

@@ -41,13 +41,22 @@ public class MeterChintDtsu666ImplTest {
 						0x46DE, 0xA800, // P 28500.0 x 0.1 W
 						0x4623, 0xC000, // P1 10480.0
 						0x462A, 0x2800, // P2 10890.0
-						0x45DE, 0xD000) // P3 7130.0
+						0x45DE, 0xD000, // P3 7130.0
+						0x463B, 0x8000, // Q 12000.0 x 0.1 var
+						0x457A, 0x0000, // Q1 4000.0
+						0x459C, 0x4000, // Q2 5000.0
+						0x453B, 0x8000) // Q3 3000.0
 				.withInputRegisters(0x202A, //
-						0x4466, 0x0000) //
+						0x4466, 0x0000, // PF 920.0 x 0.001
+						0x446D, 0x8000, // PF1 950.0
+						0x4461, 0x0000, // PF2 900.0
+						0x445C, 0x0000) // PF3 880.0
 				.withInputRegisters(0x2044, //
 						0x459C, 0x4C00) //
 				.withInputRegisters(0x4000, //
-						0x45B1, 0x71DF);
+						0x45B1, 0x71DF) // import 5678.234 kWh
+				.withInputRegisters(0x1028, //
+						0x449A, 0x5225); // export 1234.567 kWh
 		if (irAt != null && urAt != null) {
 			bridge.withRegisters(0x0006, irAt, urAt);
 		}
@@ -115,15 +124,18 @@ public class MeterChintDtsu666ImplTest {
 						.output(ElectricityMeter.ChannelId.CURRENT_L2, 4700) //
 						.output(ElectricityMeter.ChannelId.CURRENT_L3, 4100) //
 						.output(ElectricityMeter.ChannelId.FREQUENCY, 50015) //
-						.output(ElectricityMeter.ChannelId.REACTIVE_POWER, null) //
-						.output(ElectricityMeter.ChannelId.REACTIVE_POWER_L1, null) //
-						.output(ElectricityMeter.ChannelId.REACTIVE_POWER_L2, null) //
-						.output(ElectricityMeter.ChannelId.REACTIVE_POWER_L3, null) //
+						.output(ElectricityMeter.ChannelId.REACTIVE_POWER, 1200) //
+						.output(ElectricityMeter.ChannelId.REACTIVE_POWER_L1, 400) //
+						.output(ElectricityMeter.ChannelId.REACTIVE_POWER_L2, 500) //
+						.output(ElectricityMeter.ChannelId.REACTIVE_POWER_L3, 300) //
 						.output(ElectricityMeter.ChannelId.VOLTAGE, 230900) //
 						.output(ElectricityMeter.ChannelId.VOLTAGE_L1, 230900) //
 						.output(ElectricityMeter.ChannelId.VOLTAGE_L2, 231100) //
 						.output(ElectricityMeter.ChannelId.VOLTAGE_L3, 230700) //
 						.output(MeterChintDtsu666.ChannelId.TOTAL_POWER_FACTOR, 920) //
+						.output(MeterChintDtsu666.ChannelId.POWER_FACTOR_L1, 950) //
+						.output(MeterChintDtsu666.ChannelId.POWER_FACTOR_L2, 900) //
+						.output(MeterChintDtsu666.ChannelId.POWER_FACTOR_L3, 880) //
 						// CT/PT channels: configured ratios, no register read
 						.output(MeterChintDtsu666.ChannelId.IR_AT, null) //
 						.output(MeterChintDtsu666.ChannelId.UR_AT, null) //
@@ -140,7 +152,16 @@ public class MeterChintDtsu666ImplTest {
 						.output(MeterChintDtsu666.ChannelId.METER_ACTIVE_POWER_L1, null) //
 						.output(MeterChintDtsu666.ChannelId.METER_ACTIVE_POWER_L2, null) //
 						.output(MeterChintDtsu666.ChannelId.METER_ACTIVE_POWER_L3, null) //
-						.output(MeterChintDtsu666.ChannelId.METER_ACTIVE_ENERGY, null)) //
+						.output(MeterChintDtsu666.ChannelId.METER_REACTIVE_POWER, null) //
+						.output(MeterChintDtsu666.ChannelId.METER_REACTIVE_POWER_L1, null) //
+						.output(MeterChintDtsu666.ChannelId.METER_REACTIVE_POWER_L2, null) //
+						.output(MeterChintDtsu666.ChannelId.METER_REACTIVE_POWER_L3, null) //
+						.output(MeterChintDtsu666.ChannelId.METER_ACTIVE_ENERGY, null) //
+						.output(MeterChintDtsu666.ChannelId.METER_ACTIVE_EXPORT_ENERGY, null)) //
+				.next(new TestCase("cycle 2: export energy read (second LOW task)") //
+						.output(ElectricityMeter.ChannelId.ACTIVE_CONSUMPTION_ENERGY, 5678234L) //
+						.output(ElectricityMeter.ChannelId.ACTIVE_PRODUCTION_ENERGY, 1234567L) //
+						.output(MeterChintDtsu666.ChannelId.METER_ACTIVE_EXPORT_ENERGY, null)) //
 				.deactivate();
 	}
 
@@ -166,7 +187,18 @@ public class MeterChintDtsu666ImplTest {
 						.output(ElectricityMeter.ChannelId.VOLTAGE_L1, 230700) //
 						.output(ElectricityMeter.ChannelId.VOLTAGE_L2, 230900) //
 						.output(ElectricityMeter.ChannelId.VOLTAGE_L3, 231100) //
-						.output(MeterChintDtsu666.ChannelId.TOTAL_POWER_FACTOR, 920)) //
+						.output(ElectricityMeter.ChannelId.REACTIVE_POWER, -1200) //
+						.output(ElectricityMeter.ChannelId.REACTIVE_POWER_L1, -300) //
+						.output(ElectricityMeter.ChannelId.REACTIVE_POWER_L2, -400) //
+						.output(ElectricityMeter.ChannelId.REACTIVE_POWER_L3, -500) //
+						// power factor is rotated, but not inverted
+						.output(MeterChintDtsu666.ChannelId.TOTAL_POWER_FACTOR, 920) //
+						.output(MeterChintDtsu666.ChannelId.POWER_FACTOR_L1, 880) //
+						.output(MeterChintDtsu666.ChannelId.POWER_FACTOR_L2, 950) //
+						.output(MeterChintDtsu666.ChannelId.POWER_FACTOR_L3, 900)) //
+				.next(new TestCase("cycle 2: export energy is consumption when inverted") //
+						.output(ElectricityMeter.ChannelId.ACTIVE_PRODUCTION_ENERGY, 5678234L) //
+						.output(ElectricityMeter.ChannelId.ACTIVE_CONSUMPTION_ENERGY, 1234567L)) //
 				.deactivate();
 	}
 
@@ -193,6 +225,43 @@ public class MeterChintDtsu666ImplTest {
 	}
 
 	@Test
+	public void testConfigCtRatio60ScalesReactivePowerNotPowerFactor() throws Exception {
+		new ComponentTest(new MeterChintDtsu666Impl()) //
+				.addReference("setModbus", bridge(null, null)) //
+				.activate(config().setCtRatio(60).build()) //
+				.next(new TestCase("cycle 1") //
+						.output(MeterChintDtsu666.ChannelId.METER_REACTIVE_POWER, 1200.0) //
+						.output(MeterChintDtsu666.ChannelId.METER_REACTIVE_POWER_L1, 400.0) //
+						.output(ElectricityMeter.ChannelId.REACTIVE_POWER, 72000) //
+						.output(ElectricityMeter.ChannelId.REACTIVE_POWER_L1, 24000) //
+						.output(ElectricityMeter.ChannelId.REACTIVE_POWER_L2, 30000) //
+						.output(ElectricityMeter.ChannelId.REACTIVE_POWER_L3, 18000) //
+						.output(MeterChintDtsu666.ChannelId.TOTAL_POWER_FACTOR, 920) //
+						.output(MeterChintDtsu666.ChannelId.POWER_FACTOR_L1, 950) //
+						.output(MeterChintDtsu666.ChannelId.POWER_FACTOR_L2, 900) //
+						.output(MeterChintDtsu666.ChannelId.POWER_FACTOR_L3, 880)) //
+				.next(new TestCase("cycle 2: export energy read") //
+						// CT x PT != 1: export energy withheld like import energy until
+						// microgrid-gateway#136
+						.output(MeterChintDtsu666.ChannelId.METER_ACTIVE_EXPORT_ENERGY, 1234567L) //
+						.output(ElectricityMeter.ChannelId.ACTIVE_PRODUCTION_ENERGY, null) //
+						.output(ElectricityMeter.ChannelId.ACTIVE_CONSUMPTION_ENERGY, null)) //
+				.deactivate();
+	}
+
+	@Test
+	public void testReactivePowerIsScaledBeforeRounding() throws Exception {
+		// secondary total reactive power 1200.04 var x CT 60 = 72002 var (not 72000)
+		new ComponentTest(new MeterChintDtsu666Impl()) //
+				.addReference("setModbus", bridge(null, null) //
+						.withInputRegisters(0x201A, 0x463B, 0x819A)) //
+				.activate(config().setCtRatio(60).build()) //
+				.next(new TestCase() //
+						.output(ElectricityMeter.ChannelId.REACTIVE_POWER, 72002)) //
+				.deactivate();
+	}
+
+	@Test
 	public void testInvalidConfigRatioPublishesNothing() throws Exception {
 		new ComponentTest(new MeterChintDtsu666Impl()) //
 				.addReference("setModbus", bridge(null, null)) //
@@ -202,6 +271,9 @@ public class MeterChintDtsu666ImplTest {
 						.output(MeterChintDtsu666.ChannelId.METER_CURRENT_L1, 5250.0) //
 						.output(ElectricityMeter.ChannelId.CURRENT_L1, null) //
 						.output(ElectricityMeter.ChannelId.ACTIVE_POWER, null) //
+						.output(ElectricityMeter.ChannelId.REACTIVE_POWER, null) //
+						.output(ElectricityMeter.ChannelId.REACTIVE_POWER_L1, null) //
+						.output(MeterChintDtsu666.ChannelId.POWER_FACTOR_L1, 950) //
 						.output(ElectricityMeter.ChannelId.ACTIVE_CONSUMPTION_ENERGY, null)) //
 				.deactivate();
 	}
@@ -312,7 +384,7 @@ public class MeterChintDtsu666ImplTest {
 
 		// Ratio registers now return garbage (outside 1-9999): a failed read
 		bridge.withRegisters(0x0006, 0xFFFF, 0xFFFF);
-		for (var i = 0; i < 4; i++) {
+		for (var i = 0; i < 8; i++) {
 			test.next(new TestCase());
 		}
 		test.next(new TestCase("after failed re-read") //
@@ -329,22 +401,22 @@ public class MeterChintDtsu666ImplTest {
 	@Test
 	public void testMeterRatioReadStopsAfterRepeatedModbusErrors() throws Exception {
 		// The meter does not answer FC3 at 0x0006 (Modbus exception). The LOW slot
-		// alternates energy (odd cycles) and ratio (even cycles), so the ratio read
-		// fails in cycles 2, 4 and 6 and is stopped after the third failure.
+		// rotates import energy, ratio and export energy, so the ratio read fails in
+		// cycles 2, 5 and 8 and is stopped after the third failure.
 		final var n = MeterChintDtsu666Impl.MAX_CONSECUTIVE_RATIO_READ_FAILURES;
 		var sut = new MeterChintDtsu666Impl();
 		var bridge = bridge(null, null);
 		var test = new ComponentTest(sut) //
 				.addReference("setModbus", bridge) //
 				.activate(meterConfig());
-		for (var cycle = 1; cycle < 2 * n; cycle++) {
+		for (var cycle = 1; cycle < 3 * n - 1; cycle++) {
 			test.next(new TestCase("cycle " + cycle) //
 					.output(MeterChintDtsu666.ChannelId.CT_RATIO, null) //
 					.output(ElectricityMeter.ChannelId.CURRENT_L1, null) //
 					.output(ElectricityMeter.ChannelId.ACTIVE_POWER, null));
 			assertFalse(sut.isRatioReadStopped(), "stopped too early, cycle " + cycle);
 		}
-		test.next(new TestCase("cycle " + 2 * n + ": failure " + n));
+		test.next(new TestCase("cycle " + (3 * n - 1) + ": failure " + n));
 		assertTrue(sut.isRatioReadStopped());
 
 		// The meter would now answer, but the ratio is never read again: no current,
@@ -484,7 +556,17 @@ public class MeterChintDtsu666ImplTest {
 						.output(ElectricityMeter.ChannelId.VOLTAGE_L1, 461400) //
 						.output(ElectricityMeter.ChannelId.VOLTAGE_L2, 461800) //
 						.output(ElectricityMeter.ChannelId.VOLTAGE_L3, 462200) //
+						.output(ElectricityMeter.ChannelId.REACTIVE_POWER, -144000) //
+						.output(ElectricityMeter.ChannelId.REACTIVE_POWER_L1, -36000) //
+						.output(ElectricityMeter.ChannelId.REACTIVE_POWER_L2, -48000) //
+						.output(ElectricityMeter.ChannelId.REACTIVE_POWER_L3, -60000) //
+						.output(MeterChintDtsu666.ChannelId.POWER_FACTOR_L1, 880) //
+						.output(MeterChintDtsu666.ChannelId.POWER_FACTOR_L2, 950) //
+						.output(MeterChintDtsu666.ChannelId.POWER_FACTOR_L3, 900) //
 						.output(ElectricityMeter.ChannelId.ACTIVE_PRODUCTION_ENERGY, null)) //
+				.next(new TestCase("cycle 3: export energy read, withheld") //
+						.output(MeterChintDtsu666.ChannelId.METER_ACTIVE_EXPORT_ENERGY, 1234567L) //
+						.output(ElectricityMeter.ChannelId.ACTIVE_CONSUMPTION_ENERGY, null)) //
 				.deactivate();
 	}
 
@@ -505,7 +587,10 @@ public class MeterChintDtsu666ImplTest {
 						.output(ElectricityMeter.ChannelId.VOLTAGE_L1, 230900) //
 						.output(ElectricityMeter.ChannelId.ACTIVE_POWER, 2850) //
 						.output(ElectricityMeter.ChannelId.ACTIVE_POWER_L1, 1048) //
+						.output(ElectricityMeter.ChannelId.REACTIVE_POWER, 1200) //
 						.output(ElectricityMeter.ChannelId.ACTIVE_CONSUMPTION_ENERGY, 5678234L)) //
+				.next(new TestCase("cycle 3: export energy read") //
+						.output(ElectricityMeter.ChannelId.ACTIVE_PRODUCTION_ENERGY, 1234567L)) //
 				.deactivate();
 	}
 
