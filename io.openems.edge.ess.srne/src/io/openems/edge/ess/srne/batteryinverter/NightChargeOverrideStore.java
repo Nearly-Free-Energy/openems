@@ -17,7 +17,7 @@ import io.openems.common.exceptions.OpenemsError.OpenemsNamedException;
 import io.openems.common.utils.JsonUtils;
 
 /**
- * Persists the night charge stop's one-night override (ADR-017) in a small JSON
+ * Persists the night charge stop's one-night override (ADR-020) in a small JSON
  * file in the OpenEMS data directory, outside the component configuration, so
  * saving it never replaces the driver component. The file holds the stop SoC
  * and the instant it was written; it is replaced atomically (temporary file,

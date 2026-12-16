@@ -116,7 +116,7 @@ public interface SrneBatteryInverter extends Srne, OffGridBatteryInverter, Opene
 				.text("Why the daily schedule wants its target: WINDOW, HIGH_SOC, LOW_SOC, EVENING_RESERVE or EVENING_RESERVE_HOLD")), //
 		NIGHT_CHARGE_STOP_STATE(Doc.of(NightChargeStop.State.values()) //
 				.text("State of the night charge stop (nightChargeStopSoc) on the charge schedule enable (0xE02C)")), //
-		// One-night override of nightChargeStopSoc (ADR-017): taken by the next charge
+		// One-night override of nightChargeStopSoc (ADR-020): taken by the next charge
 		// window if 30..90, cleared when that window ends. Writes no register.
 		NIGHT_CHARGE_STOP_SOC_TONIGHT(Doc.of(OpenemsType.INTEGER).unit(Unit.PERCENT) //
 				.accessMode(AccessMode.READ_WRITE) //

@@ -60,7 +60,7 @@ import io.openems.common.types.OptionsEnum;
  * {@link ChargePrioritySchedule} to end its night value for the rest of that
  * night, and {@link #isNightChargePending} holds the night value back until
  * this rule has decided after an activation.</li>
- * <li>One-night override ({@link #writeOverride}, ADR-017): the stop SoC of a
+ * <li>One-night override ({@link #writeOverride}, ADR-020): the stop SoC of a
  * window is chosen once, at the first known time inside that window or its
  * re-arm delay. An override written after the previous window ended (re-arm
  * time) and before this window started is used if it is within

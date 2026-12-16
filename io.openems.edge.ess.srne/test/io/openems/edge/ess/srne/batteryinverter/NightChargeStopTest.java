@@ -739,7 +739,7 @@ public class NightChargeStopTest {
 		assertEquals(State.OUTSIDE_WINDOW, device.cycle(at(next, 6, 15)).state());
 	}
 
-	// One-night override (ADR-017). Written in the afternoon before the night.
+	// One-night override (ADR-020). Written in the afternoon before the night.
 	private static final LocalDateTime AFTERNOON = at(NIGHT.minusDays(1), 14, 0);
 
 	private static void assertApplied(NightChargeStop sut, int soc, NightChargeStop.SocSource source) {
