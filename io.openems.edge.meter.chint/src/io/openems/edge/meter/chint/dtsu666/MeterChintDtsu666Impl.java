@@ -122,8 +122,10 @@ public class MeterChintDtsu666Impl extends AbstractOpenemsModbusComponent
 		// Apparent power is never negative, so it is not inverted.
 		final var apparent = chain(SCALE_FACTOR_MINUS_1, current);
 		// V, I, P and Q (documented, 0x2000..0x2021), apparent power (not in the
-		// manual's Table 11), power factor and frequency are read as separate
-		// tasks, so a firmware that rejects one range loses only those values.
+		// manual's Table 11), power factor and frequency are read as separate tasks.
+		// Note: the Modbus bridge marks the whole meter defective when any task
+		// fails, so every range read here must exist on the firmware. All ranges
+		// were read live on firmware 132 (19 Dec 2026).
 		// 0x2032..0x2043 are not documented; 0x2032..0x2037 are read raw below.
 		final var modbusProtocol = new ModbusProtocol(this, //
 				new FC4ReadInputRegistersTask(0x2000, Priority.HIGH, //
@@ -183,8 +185,7 @@ public class MeterChintDtsu666Impl extends AbstractOpenemsModbusComponent
 				m(MeterChintDtsu666.ChannelId.NET_IMPORT_ENERGY, new FloatDoublewordElement(0x1026), energy)));
 		// Undocumented live values. 0x2032..0x2036 look per phase (about 23 on a
 		// loaded meter, 66-78 on a nearly idle one; possibly current THD %). Read
-		// raw, unscaled, for history only, in their own tasks so a firmware without
-		// them loses only these.
+		// raw, unscaled, for history only (LOW persistence).
 		modbusProtocol.addTask(new FC4ReadInputRegistersTask(0x2032, Priority.LOW, //
 				m(MeterChintDtsu666.ChannelId.REGISTER_2032, new FloatDoublewordElement(0x2032)), //
 				m(MeterChintDtsu666.ChannelId.REGISTER_2034, new FloatDoublewordElement(0x2034)), //

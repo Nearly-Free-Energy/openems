@@ -405,7 +405,8 @@ public class MeterChintDtsu666ImplTest {
 
 	@Test
 	public void testApparentPowerRangeRejected() throws Exception {
-		// a firmware without 0x2022..0x2029 loses only the apparent power
+		// the S read is separate from V, I, P, Q; in this one-cycle test the other
+		// reads still land (the real bridge may then mark the meter defective)
 		new ComponentTest(new MeterChintDtsu666Impl()) //
 				.addReference("setModbus", new DummyModbusBridge("modbus0") //
 						.withInputRegisters(0x2000, floats(//

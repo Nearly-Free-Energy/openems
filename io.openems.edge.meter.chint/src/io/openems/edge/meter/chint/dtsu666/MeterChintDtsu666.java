@@ -112,19 +112,19 @@ public interface MeterChintDtsu666 extends ElectricityMeter, OpenemsComponent, M
 		// explains them.
 		REGISTER_2032(Doc.of(OpenemsType.FLOAT)//
 				.text("0x2032, undocumented, per phase A?") //
-				.persistencePriority(PersistencePriority.HIGH)), //
+				.persistencePriority(PersistencePriority.LOW)), //
 		REGISTER_2034(Doc.of(OpenemsType.FLOAT)//
 				.text("0x2034, undocumented, per phase B?") //
-				.persistencePriority(PersistencePriority.HIGH)), //
+				.persistencePriority(PersistencePriority.LOW)), //
 		REGISTER_2036(Doc.of(OpenemsType.FLOAT)//
 				.text("0x2036, undocumented, per phase C?") //
-				.persistencePriority(PersistencePriority.HIGH)), //
+				.persistencePriority(PersistencePriority.LOW)), //
 		REGISTER_2046(Doc.of(OpenemsType.FLOAT)//
 				.text("0x2046, undocumented") //
-				.persistencePriority(PersistencePriority.HIGH)), //
+				.persistencePriority(PersistencePriority.LOW)), //
 		REGISTER_2048(Doc.of(OpenemsType.FLOAT)//
 				.text("0x2048, undocumented") //
-				.persistencePriority(PersistencePriority.HIGH)), //
+				.persistencePriority(PersistencePriority.LOW)), //
 		METER_BAUD_RATE_CODE(Doc.of(OpenemsType.INTEGER)//
 				.text("0x002D bAud code, see the manual") //
 				.persistencePriority(PersistencePriority.LOW)), //
