@@ -1,12 +1,14 @@
 package io.openems.edge.meter.chint.dtsu666;
 
 import static io.openems.common.types.MeterType.GRID;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import io.openems.common.channel.Level;
 import io.openems.common.exceptions.OpenemsException;
+import io.openems.common.utils.ReflectionUtils.ReflectionException;
 import io.openems.edge.bridge.modbus.api.ModbusComponent;
 import io.openems.edge.bridge.modbus.test.DummyModbusBridge;
 import io.openems.edge.common.component.OpenemsComponent;
@@ -112,6 +114,41 @@ public class MeterChintDtsu666ImplTest {
 						.output(ElectricityMeter.ChannelId.VOLTAGE_L3, 230700) //
 						.output(MeterChintDtsu666.ChannelId.TOTAL_POWER_FACTOR, 920)) //
 				.deactivate();
+	}
+
+	@Test
+	public void testCtRatioAndInvert() throws Exception {
+		this.testBasis //
+				.activate(MyConfig.create() //
+						.setId("meter0") //
+						.setModbusId("modbus0") //
+						.setModbusUnitId(1) //
+						.setCtRatio(20) //
+						.setInvert(true) //
+						.setType(GRID) //
+						.build()) //
+				.next(new TestCase() //
+						.output(ElectricityMeter.ChannelId.ACTIVE_CONSUMPTION_ENERGY, null) //
+						.output(ElectricityMeter.ChannelId.ACTIVE_PRODUCTION_ENERGY, 113564680L) //
+						.output(ElectricityMeter.ChannelId.ACTIVE_POWER, -57000) //
+						.output(ElectricityMeter.ChannelId.ACTIVE_POWER_L1, -20960) //
+						.output(ElectricityMeter.ChannelId.ACTIVE_POWER_L2, -21780) //
+						.output(ElectricityMeter.ChannelId.ACTIVE_POWER_L3, -14260) //
+						.output(ElectricityMeter.ChannelId.CURRENT_L1, 105000)) //
+				.deactivate();
+	}
+
+	@Test
+	public void testCtRatioBelowOneIsRejected() {
+		// the test framework wraps the OpenemsException thrown by activate()
+		assertThrows(ReflectionException.class, () -> this.testBasis //
+				.activate(MyConfig.create() //
+						.setId("meter0") //
+						.setModbusId("modbus0") //
+						.setModbusUnitId(1) //
+						.setCtRatio(0) //
+						.setType(GRID) //
+						.build()));
 	}
 
 	@Test

@@ -71,6 +71,9 @@ public class MeterChintDtsu666Impl extends AbstractOpenemsModbusComponent
 
 	@Activate
 	private void activate(ComponentContext context, Config config) throws OpenemsException {
+		if (config.ctRatio() < 1) {
+			throw new OpenemsException("ctRatio must be 1 or more, but is " + config.ctRatio());
+		}
 		this.config = config;
 		super.activate(context, config.id(), config.alias(), config.enabled(), config.modbusUnitId());
 	}

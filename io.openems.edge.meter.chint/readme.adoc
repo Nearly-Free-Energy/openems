@@ -70,7 +70,7 @@ Unlike the DDSU666 single-phase support in this bundle, DTSU666 uses `FC4` / inp
 * `modbusUnitId` (Integer): Modbus Unit ID of the meter device (default: 1)
 * `type` (Enum): Meter type - GRID, PRODUCTION, or CONSUMPTION (default: GRID)
 * `invert` (Boolean): Invert power values and swap production/consumption energy (default: false)
-* `ctRatio` (Integer): Current transformer ratio, primary/secondary, for CT-connected meters such as the DTSU666-CT (default: 1). For 100/5 A CTs use 20. Set it to the same value as the meter's `IrAt` setting
+* `ctRatio` (Integer): Current transformer ratio, primary/secondary, for CT-connected meters such as the DTSU666-CT (default: 1). For 100/5 A CTs use 20. Set it to the same value as the meter's `IrAt` setting. A value below 1 is rejected and the component does not start
 * `phaseRotation` (Enum): Phase mapping for the three-phase meter (default: `L1_L2_L3`)
 
 *Configuration note*: the OSGi attribute is named `modbus_id`, but in FileInstall/Felix `.config` files the property key is typically `modbus.id`.
