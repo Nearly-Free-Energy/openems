@@ -15,6 +15,7 @@ public class MyConfig extends AbstractComponentConfig implements Config {
 		private String modbusId;
 		private int modbusUnitId = 1;
 		private boolean invert = false;
+		private int ctRatio = 1;
 		private PhaseRotation phaseRotation = PhaseRotation.L1_L2_L3;
 
 		private Builder() {
@@ -52,6 +53,11 @@ public class MyConfig extends AbstractComponentConfig implements Config {
 
 		public Builder setInvert(boolean invert) {
 			this.invert = invert;
+			return this;
+		}
+
+		public Builder setCtRatio(int ctRatio) {
+			this.ctRatio = ctRatio;
 			return this;
 		}
 
@@ -109,6 +115,11 @@ public class MyConfig extends AbstractComponentConfig implements Config {
 	@Override
 	public boolean invert() {
 		return this.builder.invert;
+	}
+
+	@Override
+	public int ctRatio() {
+		return this.builder.ctRatio;
 	}
 
 	@Override

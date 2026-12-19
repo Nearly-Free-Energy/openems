@@ -32,6 +32,9 @@ import io.openems.edge.meter.api.PhaseRotation;
 	@AttributeDefinition(name = "Invert Power", description = "Inverts ALL Power values and swaps production/consumption energy. Use when meter is wired in reverse.")
 	boolean invert() default false;
 
+	@AttributeDefinition(name = "CT ratio", description = "Current transformer ratio (primary/secondary, e.g. 20 for 100/5 A CTs). The meter sends secondary-side values over Modbus; current, power and energy are multiplied by this ratio. Use the same value as the meter's IrAt setting. 1 for direct connection.")
+	int ctRatio() default 1;
+
 	@AttributeDefinition(name = "Phase-Rotation", description = "Phase rotation of the measured three-phase system.")
 	PhaseRotation phaseRotation() default PhaseRotation.L1_L2_L3;
 

@@ -87,6 +87,34 @@ public class MeterChintDtsu666ImplTest {
 	}
 
 	@Test
+	public void testCtRatio() throws Exception {
+		this.testBasis //
+				.activate(MyConfig.create() //
+						.setId("meter0") //
+						.setModbusId("modbus0") //
+						.setModbusUnitId(1) //
+						.setCtRatio(20) //
+						.setType(GRID) //
+						.build()) //
+				.next(new TestCase() //
+						.output(ElectricityMeter.ChannelId.ACTIVE_CONSUMPTION_ENERGY, 113564680L) //
+						.output(ElectricityMeter.ChannelId.ACTIVE_POWER, 57000) //
+						.output(ElectricityMeter.ChannelId.ACTIVE_POWER_L1, 20960) //
+						.output(ElectricityMeter.ChannelId.ACTIVE_POWER_L2, 21780) //
+						.output(ElectricityMeter.ChannelId.ACTIVE_POWER_L3, 14260) //
+						.output(ElectricityMeter.ChannelId.CURRENT, 281000) //
+						.output(ElectricityMeter.ChannelId.CURRENT_L1, 105000) //
+						.output(ElectricityMeter.ChannelId.CURRENT_L2, 94000) //
+						.output(ElectricityMeter.ChannelId.CURRENT_L3, 82000) //
+						.output(ElectricityMeter.ChannelId.FREQUENCY, 50015) //
+						.output(ElectricityMeter.ChannelId.VOLTAGE_L1, 230900) //
+						.output(ElectricityMeter.ChannelId.VOLTAGE_L2, 231100) //
+						.output(ElectricityMeter.ChannelId.VOLTAGE_L3, 230700) //
+						.output(MeterChintDtsu666.ChannelId.TOTAL_POWER_FACTOR, 920)) //
+				.deactivate();
+	}
+
+	@Test
 	public void testInvertAndPhaseRotation() throws Exception {
 		this.testBasis //
 				.activate(MyConfig.create() //
