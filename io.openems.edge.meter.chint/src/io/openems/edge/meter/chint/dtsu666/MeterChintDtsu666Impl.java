@@ -124,7 +124,7 @@ public class MeterChintDtsu666Impl extends AbstractOpenemsModbusComponent
 		// V, I, P and Q (documented, 0x2000..0x2021), apparent power (not in the
 		// manual's Table 11), power factor and frequency are read as separate
 		// tasks, so a firmware that rejects one range loses only those values.
-		// 0x2032..0x2043 are not documented and are not read.
+		// 0x2032..0x2043 are not documented; 0x2032..0x2037 are read raw below.
 		final var modbusProtocol = new ModbusProtocol(this, //
 				new FC4ReadInputRegistersTask(0x2000, Priority.HIGH, //
 						m(lineVoltage(phaseRotation, L1), new FloatDoublewordElement(0x2000), SCALE_FACTOR_2), //
@@ -158,15 +158,40 @@ public class MeterChintDtsu666Impl extends AbstractOpenemsModbusComponent
 				new FC4ReadInputRegistersTask(0x2044, Priority.HIGH, //
 						m(ElectricityMeter.ChannelId.FREQUENCY, new FloatDoublewordElement(0x2044), SCALE_FACTOR_1)));
 
+		// OpenEMS counts energy by power direction: ACTIVE_PRODUCTION_ENERGY is the
+		// integral of positive ACTIVE_POWER and ACTIVE_CONSUMPTION_ENERGY of negative
+		// (see ElectricityMeter). The meter reports import (ImpEp) as positive power,
+		// so without invert ImpEp is production energy and ExpEp consumption energy.
+		// The core Sum then books a GRID meter's import as grid buy, as it should.
 		if (this.config.invert()) {
-			modbusProtocol.addTask(new FC4ReadInputRegistersTask(0x4000, Priority.LOW, //
-					m(ElectricityMeter.ChannelId.ACTIVE_PRODUCTION_ENERGY, new FloatDoublewordElement(0x4000), energy)));
-			modbusProtocol.addTask(this.exportEnergyTask(ElectricityMeter.ChannelId.ACTIVE_CONSUMPTION_ENERGY, energy));
-		} else {
 			modbusProtocol.addTask(new FC4ReadInputRegistersTask(0x4000, Priority.LOW, //
 					m(ElectricityMeter.ChannelId.ACTIVE_CONSUMPTION_ENERGY, new FloatDoublewordElement(0x4000), energy)));
 			modbusProtocol.addTask(this.exportEnergyTask(ElectricityMeter.ChannelId.ACTIVE_PRODUCTION_ENERGY, energy));
+		} else {
+			modbusProtocol.addTask(new FC4ReadInputRegistersTask(0x4000, Priority.LOW, //
+					m(ElectricityMeter.ChannelId.ACTIVE_PRODUCTION_ENERGY, new FloatDoublewordElement(0x4000), energy)));
+			modbusProtocol.addTask(this.exportEnergyTask(ElectricityMeter.ChannelId.ACTIVE_CONSUMPTION_ENERGY, energy));
 		}
+		// The registers the manual calls per-phase import energy (ImpEpA..C) and net
+		// import (NetImpEp). On firmware 132 ImpEpA equals the total and ImpEpB/C stay
+		// 0 under load, so they are read raw, as the meter sees them (not swapped by
+		// invert), to keep history while CHINT explains them. Not used in any sum.
+		modbusProtocol.addTask(new FC4ReadInputRegistersTask(0x1020, Priority.LOW, //
+				m(MeterChintDtsu666.ChannelId.REGISTER_1020_ENERGY, new FloatDoublewordElement(0x1020), energy), //
+				m(MeterChintDtsu666.ChannelId.REGISTER_1022_ENERGY, new FloatDoublewordElement(0x1022), energy), //
+				m(MeterChintDtsu666.ChannelId.REGISTER_1024_ENERGY, new FloatDoublewordElement(0x1024), energy), //
+				m(MeterChintDtsu666.ChannelId.NET_IMPORT_ENERGY, new FloatDoublewordElement(0x1026), energy)));
+		// Undocumented live values. 0x2032..0x2036 look per phase (about 23 on a
+		// loaded meter, 66-78 on a nearly idle one; possibly current THD %). Read
+		// raw, unscaled, for history only, in their own tasks so a firmware without
+		// them loses only these.
+		modbusProtocol.addTask(new FC4ReadInputRegistersTask(0x2032, Priority.LOW, //
+				m(MeterChintDtsu666.ChannelId.REGISTER_2032, new FloatDoublewordElement(0x2032)), //
+				m(MeterChintDtsu666.ChannelId.REGISTER_2034, new FloatDoublewordElement(0x2034)), //
+				m(MeterChintDtsu666.ChannelId.REGISTER_2036, new FloatDoublewordElement(0x2036))));
+		modbusProtocol.addTask(new FC4ReadInputRegistersTask(0x2046, Priority.LOW, //
+				m(MeterChintDtsu666.ChannelId.REGISTER_2046, new FloatDoublewordElement(0x2046)), //
+				m(MeterChintDtsu666.ChannelId.REGISTER_2048, new FloatDoublewordElement(0x2048))));
 		// Reactive energy per quadrant, as the meter sees it (not swapped by invert).
 		// Q1Eq is read with ExpEp; Q2Eq..Q4Eq in one read, skipping the registers
 		// between them (not documented).
@@ -187,14 +212,17 @@ public class MeterChintDtsu666Impl extends AbstractOpenemsModbusComponent
 				m(MeterChintDtsu666.ChannelId.METER_CT_RATIO, new SignedWordElement(0x0006)), //
 				m(MeterChintDtsu666.ChannelId.METER_PT_RATIO, new SignedWordElement(0x0007),
 						new ElementToChannelConverter(value -> value == null ? null
-								: ((Number) value).doubleValue() / 10))));
+								: ((Number) value).doubleValue() / 10)), //
+				new DummyRegisterElement(0x0008, 0x002C), //
+				m(MeterChintDtsu666.ChannelId.METER_BAUD_RATE_CODE, new SignedWordElement(0x002D)), //
+				m(MeterChintDtsu666.ChannelId.METER_ADDRESS, new SignedWordElement(0x002E))));
 
 		return modbusProtocol;
 	}
 
 	/**
-	 * Reads ExpEp (0x1028) and Q1Eq (0x1032) in one request. 0x102A..0x1031
-	 * (ExpEpA..C, NetExpEp) are documented but skipped.
+	 * Reads ExpEp (0x1028), ExpEpA..C and NetExpEp (0x102A..0x1031, raw) and Q1Eq
+	 * (0x1032) in one request.
 	 *
 	 * @param exportChannel the channel for the export energy
 	 * @param energy        the kWh-to-Wh and CT-ratio converter
@@ -204,7 +232,10 @@ public class MeterChintDtsu666Impl extends AbstractOpenemsModbusComponent
 			ElementToChannelConverter energy) {
 		return new FC4ReadInputRegistersTask(0x1028, Priority.LOW, //
 				m(exportChannel, new FloatDoublewordElement(0x1028), energy), //
-				new DummyRegisterElement(0x102A, 0x1031), //
+				m(MeterChintDtsu666.ChannelId.REGISTER_102A_ENERGY, new FloatDoublewordElement(0x102A), energy), //
+				m(MeterChintDtsu666.ChannelId.REGISTER_102C_ENERGY, new FloatDoublewordElement(0x102C), energy), //
+				m(MeterChintDtsu666.ChannelId.REGISTER_102E_ENERGY, new FloatDoublewordElement(0x102E), energy), //
+				m(MeterChintDtsu666.ChannelId.NET_EXPORT_ENERGY, new FloatDoublewordElement(0x1030), energy), //
 				m(MeterChintDtsu666.ChannelId.REACTIVE_ENERGY_Q1, new FloatDoublewordElement(0x1032), energy));
 	}
 

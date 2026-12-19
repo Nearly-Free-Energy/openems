@@ -74,6 +74,63 @@ public interface MeterChintDtsu666 extends ElectricityMeter, OpenemsComponent, M
 				.persistencePriority(PersistencePriority.LOW)), //
 		METER_PT_RATIO(Doc.of(OpenemsType.DOUBLE)//
 				.persistencePriority(PersistencePriority.LOW)), //
+		// Raw energy registers, primary side, as the meter sees them (not swapped by
+		// invert). Their meaning on firmware 132 is not confirmed; not used in sums.
+		REGISTER_1020_ENERGY(Doc.of(OpenemsType.LONG)//
+				.unit(Unit.CUMULATED_WATT_HOURS) //
+				.text("0x1020, manual: ImpEpA; firmware 132: equals total import") //
+				.persistencePriority(PersistencePriority.LOW)), //
+		REGISTER_1022_ENERGY(Doc.of(OpenemsType.LONG)//
+				.unit(Unit.CUMULATED_WATT_HOURS) //
+				.text("0x1022, manual: ImpEpB; firmware 132: stays 0") //
+				.persistencePriority(PersistencePriority.LOW)), //
+		REGISTER_1024_ENERGY(Doc.of(OpenemsType.LONG)//
+				.unit(Unit.CUMULATED_WATT_HOURS) //
+				.text("0x1024, manual: ImpEpC; firmware 132: stays 0") //
+				.persistencePriority(PersistencePriority.LOW)), //
+		NET_IMPORT_ENERGY(Doc.of(OpenemsType.LONG)//
+				.unit(Unit.CUMULATED_WATT_HOURS) //
+				.text("0x1026, manual: NetImpEp") //
+				.persistencePriority(PersistencePriority.LOW)), //
+		REGISTER_102A_ENERGY(Doc.of(OpenemsType.LONG)//
+				.unit(Unit.CUMULATED_WATT_HOURS) //
+				.text("0x102A, manual: ExpEpA") //
+				.persistencePriority(PersistencePriority.LOW)), //
+		REGISTER_102C_ENERGY(Doc.of(OpenemsType.LONG)//
+				.unit(Unit.CUMULATED_WATT_HOURS) //
+				.text("0x102C, manual: ExpEpB") //
+				.persistencePriority(PersistencePriority.LOW)), //
+		REGISTER_102E_ENERGY(Doc.of(OpenemsType.LONG)//
+				.unit(Unit.CUMULATED_WATT_HOURS) //
+				.text("0x102E, manual: ExpEpC") //
+				.persistencePriority(PersistencePriority.LOW)), //
+		NET_EXPORT_ENERGY(Doc.of(OpenemsType.LONG)//
+				.unit(Unit.CUMULATED_WATT_HOURS) //
+				.text("0x1030, manual: NetExpEp") //
+				.persistencePriority(PersistencePriority.LOW)), //
+		// Undocumented live values, raw and unscaled, kept for history until CHINT
+		// explains them.
+		REGISTER_2032(Doc.of(OpenemsType.FLOAT)//
+				.text("0x2032, undocumented, per phase A?") //
+				.persistencePriority(PersistencePriority.HIGH)), //
+		REGISTER_2034(Doc.of(OpenemsType.FLOAT)//
+				.text("0x2034, undocumented, per phase B?") //
+				.persistencePriority(PersistencePriority.HIGH)), //
+		REGISTER_2036(Doc.of(OpenemsType.FLOAT)//
+				.text("0x2036, undocumented, per phase C?") //
+				.persistencePriority(PersistencePriority.HIGH)), //
+		REGISTER_2046(Doc.of(OpenemsType.FLOAT)//
+				.text("0x2046, undocumented") //
+				.persistencePriority(PersistencePriority.HIGH)), //
+		REGISTER_2048(Doc.of(OpenemsType.FLOAT)//
+				.text("0x2048, undocumented") //
+				.persistencePriority(PersistencePriority.HIGH)), //
+		METER_BAUD_RATE_CODE(Doc.of(OpenemsType.INTEGER)//
+				.text("0x002D bAud code, see the manual") //
+				.persistencePriority(PersistencePriority.LOW)), //
+		METER_ADDRESS(Doc.of(OpenemsType.INTEGER)//
+				.text("0x002E Modbus address set on the meter") //
+				.persistencePriority(PersistencePriority.LOW)), //
 		CT_RATIO_MISMATCH(Doc.of(Level.WARNING)//
 				.text("CT ratio on the meter (IrAt) differs from the configured ctRatio")), //
 		WIRING_MODE_NOT_FOUR_WIRE(Doc.of(Level.WARNING)//

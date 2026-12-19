@@ -98,8 +98,8 @@ Unlike the DDSU666 single-phase support in this bundle, DTSU666 uses `FC4` / inp
 | `0x000A` | Disp | rotating display time (s) | not read | | no
 | `0x000B` | B.LCD | backlight time (min) | not read | | no
 | `0x002C` | Protocol | protocol switching | not read | | no
-| `0x002D` | bAud | baud rate | not read | | no
-| `0x002E` | Addr | address 1..247 | not read | | no
+| `0x002D` | bAud | baud rate | `MeterBaudRateCode` (raw code) | | no
+| `0x002E` | Addr | address 1..247 | `MeterAddress` | | no
 6+| _Electricity data on the secondary side (floats)_
 | `0x2000`, `0x2002`, `0x2004` | Uab, Ubc, Uca | 0.1 V | `VoltageL1L2`, `VoltageL2L3`, `VoltageL3L1` (mV) | no | yes: 369.7 / 374.3 / 377.1 V
 | `0x2006`, `0x2008`, `0x200A` | Ua, Ub, Uc | 0.1 V | `VoltageL1..L3` (mV); `Voltage` is their average | no | yes: 215.1 / 211.8 / 220.4 V
@@ -112,29 +112,33 @@ Unlike the DDSU666 single-phase support in this bundle, DTSU666 uses `FC4` / inp
 | `0x2024`, `0x2026`, `0x2028` | Sa, Sb, Sc (*not in Table 11*) | 0.1 VA | `ApparentPowerL1..L3` (VA) | yes | yes: 874.3 / 829.6 / 859.1 VA
 | `0x202A` | PFt | 0.001, positive inductive, negative capacitive | `TotalPowerFactor` (1000 = 1.000) | no | yes: 0.829
 | `0x202C`, `0x202E`, `0x2030` | PFa, PFb, PFc | 0.001 | `PowerFactorL1..L3` (1000 = 1.000) | no | yes: 0.827 / 0.824 / 0.833
-| `0x2032`..`0x2043` | not documented | | not read | | reads 24.3 / 24.3 / 21.3, then 0; meaning unknown
+| `0x2032`..`0x2036` | not documented | | `Register2032`, `Register2034`, `Register2036`, raw floats, history only | | reads 24.3 / 24.3 / 21.3 loaded, 66-78 nearly idle; meaning unknown (possibly current THD %)
+| `0x2038`..`0x2043` | not documented | | not read | | reads 0
+| `0x2046`, `0x2048` | not documented | | `Register2046`, `Register2048`, raw floats, history only | | meaning unknown
 | `0x2044` | Freq | 0.01 Hz | `Frequency` (mHz) | no | yes: 50.03 Hz
 6+| _Energy on the secondary side (floats, kWh)_
 | `0x101E` | ImpEp | kWh | not read; the driver reads its mirror `0x4000` (see below) | | yes: 24.48 = `0x4000`
-| `0x1020`, `0x1022`, `0x1024` | ImpEpA, ImpEpB, ImpEpC | kWh | not read (see below) | | read 24.48 / 0 / 0 on a meter loaded on all three phases
-| `0x1026` | NetImpEp | kWh | not read | | no
-| `0x1028` | ExpEp | kWh | `ActiveProductionEnergy` (`ActiveConsumptionEnergy` with `invert`), Wh | yes | yes: 0 (these loads do not export)
-| `0x102A`, `0x102C`, `0x102E` | ExpEpA, ExpEpB, ExpEpC | kWh | not read (skipped inside the `0x1028` read) | | no
-| `0x1030` | NetExpEp | kWh | not read (skipped inside the `0x1028` read) | | no
+| `0x1020`, `0x1022`, `0x1024` | ImpEpA, ImpEpB, ImpEpC | kWh | `Register1020Energy`, `Register1022Energy`, `Register1024Energy`, raw (see below), Wh | yes | read 24.48 / 0 / 0 on a meter loaded on all three phases
+| `0x1026` | NetImpEp | kWh | `NetImportEnergy`, raw, Wh | yes | no
+| `0x1028` | ExpEp | kWh | `ActiveConsumptionEnergy` (`ActiveProductionEnergy` with `invert`), Wh | yes | yes: 0 (these loads do not export)
+| `0x102A`, `0x102C`, `0x102E` | ExpEpA, ExpEpB, ExpEpC | kWh | `Register102AEnergy`, `Register102CEnergy`, `Register102EEnergy`, raw, Wh (inside the `0x1028` read) | yes | no
+| `0x1030` | NetExpEp | kWh | `NetExportEnergy`, raw, Wh (inside the `0x1028` read) | yes | no
 | `0x1032` | Q1Eq (ZTY0.464.1002) | kvarh | `ReactiveEnergyQ1` (varh) | yes | yes: 12.48 kvarh
 | `0x103C` | Q2Eq (ZTY0.464.1002) | kvarh | `ReactiveEnergyQ2` (varh) | yes | yes: 0
 | `0x1046` | Q3Eq (ZTY0.464.1002) | kvarh | `ReactiveEnergyQ3` (varh) | yes | yes: 0
 | `0x1050` | Q4Eq (ZTY0.464.1002) | kvarh | `ReactiveEnergyQ4` (varh) | yes | yes: 0
-| `0x4000` | (*not in Table 11*) mirror of ImpEp | kWh | `ActiveConsumptionEnergy` (`ActiveProductionEnergy` with `invert`), Wh | yes | yes: 24.48 = `0x101E`
+| `0x4000` | (*not in Table 11*) mirror of ImpEp | kWh | `ActiveProductionEnergy` (`ActiveConsumptionEnergy` with `invert`), Wh | yes | yes: 24.48 = `0x101E`
 |===
 
-Reads: four HIGH requests every cycle: `0x2000`..`0x2021` (V, I, P, Q; all in Table 11), `0x2022`..`0x2029` (apparent power, not in Table 11, so a firmware that rejects it loses only S), `0x202A`..`0x2031` (power factor) and `0x2044` (frequency). `0x2032`..`0x2043` are not read. Four LOW requests, one per cycle: `0x4000`; `0x1028`..`0x1033` (ExpEp and Q1Eq); `0x103C`..`0x1051` (Q2Eq, Q3Eq, Q4Eq, skipping the undocumented registers between them); and the settings `0x0000`..`0x0007` with FC3 (holding registers, as in the manual and the live read).
+Reads: four HIGH requests every cycle: `0x2000`..`0x2021` (V, I, P, Q; all in Table 11), `0x2022`..`0x2029` (apparent power, not in Table 11, so a firmware that rejects it loses only S), `0x202A`..`0x2031` (power factor) and `0x2044` (frequency). Seven LOW requests, one per cycle: `0x4000`; `0x1020`..`0x1027` (ImpEpA..C and NetImpEp, raw); `0x1028`..`0x1033` (ExpEp, ExpEpA..C, NetExpEp, Q1Eq); `0x103C`..`0x1051` (Q2Eq, Q3Eq, Q4Eq, skipping the undocumented registers between them); `0x2032`..`0x2037` and `0x2046`..`0x2049` (undocumented, raw, each in its own request); and the settings `0x0000`..`0x002E` with FC3 (holding registers, as in the manual and the live read).
 
 Notes:
 
 * *Import energy*: the documented register is `0x101E` (ImpEp). The driver keeps reading `0x4000` (introduced with `ctRatio`), which is not in Table 11 but reads the same value live (24.48 kWh on both). Moving to `0x101E` is left for a separate change.
 * *Apparent power* `0x2022`..`0x2028` is not in Table 11 of ZTY0.464.1448. Live it equals voltage x current per phase (215.1 V x 4.066 A = 874.6 VA, `Sa` = 874.3 VA), and `PF = P / S` (724.0 / 874.3 = 0.828, `PFa` = 0.827), so it is the RMS apparent power.
-* *Per-phase energy* (`ImpEpA..C`, `ExpEpA..C`) is not read: on a meter that is loaded on all three phases, `ImpEpA` read the full total (24.48 kWh) and `ImpEpB`, `ImpEpC` read 0, so these registers do not hold per-phase values on this firmware.
+* *Energy direction*: OpenEMS defines `ActiveProductionEnergy` as the integral of positive `ActivePower` and `ActiveConsumptionEnergy` as the integral of negative `ActivePower` (`ElectricityMeter`). The meter reports import as positive power, so without `invert` import (`0x4000`) is `ActiveProductionEnergy` and export (`0x1028`) is `ActiveConsumptionEnergy`. The core Sum then books a `GRID` meter's import as `GridBuyActiveEnergy`. Earlier versions of this driver had the two swapped, which booked import as grid sell.
+* *Per-phase energy* (`ImpEpA..C`, `ExpEpA..C`) is read raw into `Register10xxEnergy` channels, not into the standard per-phase energy channels: on a meter that is loaded on all three phases, `ImpEpA` read the full total (24.48 kWh) and `ImpEpB`, `ImpEpC` read 0, so these registers do not hold per-phase values on this firmware. They are kept for history until Chint explains them.
+* *Undocumented live values* `0x2032`..`0x2036` and `0x2046`, `0x2048` are read raw and unscaled for history only, so they can be compared with load later. Nothing uses them.
 * *Reactive energy quadrants* are as the meter sees them: Q1 is import with inductive load. `invert` does not swap them. OpenEMS has no cumulated reactive-energy unit (only `CUMULATED_WATT_HOURS` for active energy), so `ReactiveEnergyQ1..Q4` use `VOLT_AMPERE_REACTIVE_HOURS`; timedata aggregates them by average, not max, so read differences over periods longer than the aggregation window.
 * *Power factor sign*: the manual says positive is inductive and negative capacitive. The driver never inverts PF. What the sign does under `invert` (a reversed CT) is unverified until the first read with export or a capacitive load.
 * *Meter settings and warnings*: `MeterFirmwareVersion`, `MeterWiringMode`, `MeterCtRatio` and `MeterPtRatio` are persisted with `PersistencePriority.LOW`, which the Backend sends as aggregated history (its default `aggregationPriority` is LOW). `CtRatioMismatch` (Level WARNING, "CT ratio on the meter (IrAt) differs from the configured ctRatio") is set whenever `MeterCtRatio` has been read and differs from `ctRatio`, also when `ctRatio` is 1: a CT meter left at `ctRatio` 1 reports power 20 times too low, which is the mistake this check is for. `WiringModeNotFourWire` (Level WARNING) is set when `net` is not 0, because this driver reads the four-wire registers.
