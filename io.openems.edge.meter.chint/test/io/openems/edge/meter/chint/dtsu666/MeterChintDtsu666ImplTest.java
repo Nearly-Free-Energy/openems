@@ -44,16 +44,14 @@ public class MeterChintDtsu666ImplTest {
 								0x4466, 0x0000) //
 						// PFa, PFb, PFc (1000 = 1.000), then the undocumented gap
 						.withInputRegisters(0x202C, floats(950F, 900F, 880F)) //
-						.withInputRegisters(0x2032, new int[0x2044 - 0x2032]) //
 						.withInputRegisters(0x2044, //
 								0x459C, 0x4C00) //
 						.withInputRegisters(0x4000, //
 								0x45B1, 0x71DF) //
 						// ExpEp 1234.5 kWh, ExpEpA..C and NetExpEp, Q1Eq 100 kvarh
 						.withInputRegisters(0x1028, floats(1234.5F, 0F, 0F, 0F, 0F, 100F)) //
-						.withInputRegisters(0x103C, floats(2F)) // Q2Eq
-						.withInputRegisters(0x1046, floats(3F)) // Q3Eq
-						.withInputRegisters(0x1050, floats(40F))); // Q4Eq
+						// Q2Eq 2, Q3Eq 3, Q4Eq 40 kvarh; 0 between them
+						.withInputRegisters(0x103C, floats(2F, 0F, 0F, 0F, 0F, 3F, 0F, 0F, 0F, 0F, 40F)));
 	}
 
 	@Test
@@ -67,8 +65,8 @@ public class MeterChintDtsu666ImplTest {
 						.setPhaseRotation(PhaseRotation.L1_L2_L3) //
 						.setType(GRID) //
 						.build()) //
-				// one LOW task (energy) is read per cycle; there are five
-				.next(new TestCase(), 4) //
+				// one LOW task (energy) is read per cycle; there are three
+				.next(new TestCase(), 2) //
 				.next(new TestCase() //
 						.activateStrictMode() //
 						.output(OpenemsComponent.ChannelId.STATE, Level.OK) //
@@ -126,8 +124,8 @@ public class MeterChintDtsu666ImplTest {
 						.setCtRatio(20) //
 						.setType(GRID) //
 						.build()) //
-				// one LOW task (energy) is read per cycle; there are five
-				.next(new TestCase(), 4) //
+				// one LOW task (energy) is read per cycle; there are three
+				.next(new TestCase(), 2) //
 				.next(new TestCase() //
 						.output(ElectricityMeter.ChannelId.ACTIVE_CONSUMPTION_ENERGY, 113564680L) //
 						.output(ElectricityMeter.ChannelId.ACTIVE_PRODUCTION_ENERGY, 24690000L) //
@@ -160,8 +158,8 @@ public class MeterChintDtsu666ImplTest {
 						.setInvert(true) //
 						.setType(GRID) //
 						.build()) //
-				// one LOW task (energy) is read per cycle; there are five
-				.next(new TestCase(), 4) //
+				// one LOW task (energy) is read per cycle; there are three
+				.next(new TestCase(), 2) //
 				.next(new TestCase() //
 						.output(ElectricityMeter.ChannelId.ACTIVE_CONSUMPTION_ENERGY, 24690000L) //
 						.output(ElectricityMeter.ChannelId.ACTIVE_PRODUCTION_ENERGY, 113564680L) //
@@ -197,8 +195,8 @@ public class MeterChintDtsu666ImplTest {
 						.setPhaseRotation(PhaseRotation.L2_L3_L1) //
 						.setType(GRID) //
 						.build()) //
-				// one LOW task (energy) is read per cycle; there are five
-				.next(new TestCase(), 4) //
+				// one LOW task (energy) is read per cycle; there are three
+				.next(new TestCase(), 2) //
 				.next(new TestCase() //
 						.output(ElectricityMeter.ChannelId.ACTIVE_CONSUMPTION_ENERGY, 1234500L) //
 						.output(ElectricityMeter.ChannelId.ACTIVE_POWER, -2850) //
@@ -231,16 +229,13 @@ public class MeterChintDtsu666ImplTest {
 						21254F, 7240F, 6843F, 7170F, // Pt, Pa, Pb, Pc (x 0.1 W)
 						10662F, 3788F, 3542F, 3332F, // Qt, Qa, Qb, Qc (x 0.1 var)
 						25631F, 8743F, 8296F, 8591F, // St, Sa, Sb, Sc (x 0.1 VA)
-						829F, 827F, 824F, 833F, // PFt, PFa, PFb, PFc (x 0.001)
-						243F, 243F, 213F, // 0x2032..0x2036, undocumented, not mapped
-						0F, 0F, 0F, 0F, 0F, 0F, // 0x2038..0x2042
-						5003F)) // Freq (x 0.01 Hz)
-				.withInputRegisters(0x4000, floats(24.2F)) // mirror of ImpEp (kWh)
+						829F, 827F, 824F, 833F)) // PFt, PFa, PFb, PFc (x 0.001)
+				// 0x2032..0x2043 are not read
+				.withInputRegisters(0x2044, floats(5003F)) // Freq (x 0.01 Hz)
+				.withInputRegisters(0x4000, floats(24.48F)) // mirror of ImpEp (kWh)
 				// second live read: ExpEp 0, Q1Eq 12.48 kvarh, Q2..Q4 0
 				.withInputRegisters(0x1028, floats(0F, 0F, 0F, 0F, 0F, 12.48F)) //
-				.withInputRegisters(0x103C, floats(0F)) //
-				.withInputRegisters(0x1046, floats(0F)) //
-				.withInputRegisters(0x1050, floats(0F));
+				.withInputRegisters(0x103C, floats(0F, 0F, 0F, 0F, 0F, 0F, 0F, 0F, 0F, 0F, 0F)); // Q2Eq..Q4Eq
 	}
 
 	@Test
@@ -254,8 +249,8 @@ public class MeterChintDtsu666ImplTest {
 						.setCtRatio(20) //
 						.setType(GRID) //
 						.build()) //
-				// one LOW task (energy) is read per cycle; there are five
-				.next(new TestCase(), 4) //
+				// one LOW task (energy) is read per cycle; there are three
+				.next(new TestCase(), 2) //
 				.next(new TestCase() //
 						.output(MeterChintDtsu666.ChannelId.VOLTAGE_L1_L2, 369700) //
 						.output(MeterChintDtsu666.ChannelId.VOLTAGE_L2_L3, 374300) //
@@ -283,7 +278,7 @@ public class MeterChintDtsu666ImplTest {
 						.output(MeterChintDtsu666.ChannelId.POWER_FACTOR_L2, 824) //
 						.output(MeterChintDtsu666.ChannelId.POWER_FACTOR_L3, 833) //
 						.output(ElectricityMeter.ChannelId.FREQUENCY, 50030) //
-						.output(ElectricityMeter.ChannelId.ACTIVE_CONSUMPTION_ENERGY, 484000L) //
+						.output(ElectricityMeter.ChannelId.ACTIVE_CONSUMPTION_ENERGY, 489600L) //
 						.output(ElectricityMeter.ChannelId.ACTIVE_PRODUCTION_ENERGY, 0L) //
 						.output(MeterChintDtsu666.ChannelId.REACTIVE_ENERGY_Q1, 249600L) //
 						.output(MeterChintDtsu666.ChannelId.REACTIVE_ENERGY_Q2, 0L) //
@@ -305,8 +300,8 @@ public class MeterChintDtsu666ImplTest {
 						.setPhaseRotation(PhaseRotation.L2_L3_L1) //
 						.setType(GRID) //
 						.build()) //
-				// one LOW task (energy) is read per cycle; there are five
-				.next(new TestCase(), 4) //
+				// one LOW task (energy) is read per cycle; there are three
+				.next(new TestCase(), 2) //
 				.next(new TestCase() //
 						// meter L1 is source L2, meter L2 is source L3, meter L3 is source L1
 						.output(MeterChintDtsu666.ChannelId.VOLTAGE_L2_L3, 369700) //
@@ -330,9 +325,36 @@ public class MeterChintDtsu666ImplTest {
 						.output(MeterChintDtsu666.ChannelId.POWER_FACTOR_L3, 824) //
 						.output(MeterChintDtsu666.ChannelId.POWER_FACTOR_L1, 833) //
 						.output(ElectricityMeter.ChannelId.ACTIVE_CONSUMPTION_ENERGY, 0L) //
-						.output(ElectricityMeter.ChannelId.ACTIVE_PRODUCTION_ENERGY, 484000L) //
+						.output(ElectricityMeter.ChannelId.ACTIVE_PRODUCTION_ENERGY, 489600L) //
 						// quadrant energies are as the meter sees them, not swapped
 						.output(MeterChintDtsu666.ChannelId.REACTIVE_ENERGY_Q1, 249600L)) //
+				.deactivate();
+	}
+
+	@Test
+	public void testApparentPowerRangeRejected() throws Exception {
+		// a firmware without 0x2022..0x2029 loses only the apparent power
+		new ComponentTest(new MeterChintDtsu666Impl()) //
+				.addReference("setModbus", new DummyModbusBridge("modbus0") //
+						.withInputRegisters(0x2000, floats(//
+								3697F, 3743F, 3771F, 2151F, 2118F, 2204F, 4066F, 3918F, 3899F, //
+								21254F, 7240F, 6843F, 7170F, 10662F, 3788F, 3542F, 3332F)) //
+						.withInputRegisters(0x202A, floats(829F, 827F, 824F, 833F)) //
+						.withInputRegisters(0x2044, floats(5003F))) //
+				.activate(MyConfig.create() //
+						.setId("meter0") //
+						.setModbusId("modbus0") //
+						.setModbusUnitId(2) //
+						.setCtRatio(20) //
+						.setType(GRID) //
+						.build()) //
+				.next(new TestCase() //
+						.output(ElectricityMeter.ChannelId.ACTIVE_POWER, 42508) //
+						.output(ElectricityMeter.ChannelId.REACTIVE_POWER, 21324) //
+						.output(MeterChintDtsu666.ChannelId.POWER_FACTOR_L1, 827) //
+						.output(ElectricityMeter.ChannelId.FREQUENCY, 50030) //
+						.output(MeterChintDtsu666.ChannelId.APPARENT_POWER, null) //
+						.output(MeterChintDtsu666.ChannelId.APPARENT_POWER_L1, null)) //
 				.deactivate();
 	}
 

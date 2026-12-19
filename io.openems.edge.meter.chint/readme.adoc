@@ -112,7 +112,7 @@ Unlike the DDSU666 single-phase support in this bundle, DTSU666 uses `FC4` / inp
 | `0x2024`, `0x2026`, `0x2028` | Sa, Sb, Sc (*not in Table 11*) | 0.1 VA | `ApparentPowerL1..L3` (VA) | yes | yes: 874.3 / 829.6 / 859.1 VA
 | `0x202A` | PFt | 0.001, positive inductive, negative capacitive | `TotalPowerFactor` (1000 = 1.000) | no | yes: 0.829
 | `0x202C`, `0x202E`, `0x2030` | PFa, PFb, PFc | 0.001 | `PowerFactorL1..L3` (1000 = 1.000) | no | yes: 0.827 / 0.824 / 0.833
-| `0x2032`..`0x2043` | not documented | | skipped | | reads 24.3 / 24.3 / 21.3, then 0; meaning unknown
+| `0x2032`..`0x2043` | not documented | | not read | | reads 24.3 / 24.3 / 21.3, then 0; meaning unknown
 | `0x2044` | Freq | 0.01 Hz | `Frequency` (mHz) | no | yes: 50.03 Hz
 6+| _Energy on the secondary side (floats, kWh)_
 | `0x101E` | ImpEp | kWh | not read; the driver reads its mirror `0x4000` (see below) | | yes: 24.48 = `0x4000`
@@ -128,14 +128,22 @@ Unlike the DDSU666 single-phase support in this bundle, DTSU666 uses `FC4` / inp
 | `0x4000` | (*not in Table 11*) mirror of ImpEp | kWh | `ActiveConsumptionEnergy` (`ActiveProductionEnergy` with `invert`), Wh | yes | yes: 24.48 = `0x101E`
 |===
 
-Reads per cycle: `0x2000`..`0x2045` in one request (70 registers, priority HIGH). Energy is read with priority LOW, one of these requests per cycle: `0x4000`; `0x1028`..`0x1033` (ExpEp and Q1Eq); `0x103C`; `0x1046`; `0x1050`. Q2Eq..Q4Eq are read one by one because the registers between them are not documented.
+Reads: four HIGH requests every cycle: `0x2000`..`0x2021` (V, I, P, Q; all in Table 11), `0x2022`..`0x2029` (apparent power, not in Table 11, so a firmware that rejects it loses only S), `0x202A`..`0x2031` (power factor) and `0x2044` (frequency). `0x2032`..`0x2043` are not read. Energy is read with priority LOW, one of three requests per cycle: `0x4000`; `0x1028`..`0x1033` (ExpEp and Q1Eq); `0x103C`..`0x1051` (Q2Eq, Q3Eq, Q4Eq, skipping the undocumented registers between them).
 
 Notes:
 
 * *Import energy*: the documented register is `0x101E` (ImpEp). The driver keeps reading `0x4000` (introduced with `ctRatio`), which is not in Table 11 but reads the same value live (24.48 kWh on both). Moving to `0x101E` is left for a separate change.
 * *Apparent power* `0x2022`..`0x2028` is not in Table 11 of ZTY0.464.1448. Live it equals voltage x current per phase (215.1 V x 4.066 A = 874.6 VA, `Sa` = 874.3 VA), and `PF = P / S` (724.0 / 874.3 = 0.828, `PFa` = 0.827), so it is the RMS apparent power.
 * *Per-phase energy* (`ImpEpA..C`, `ExpEpA..C`) is not read: on a meter that is loaded on all three phases, `ImpEpA` read the full total (24.48 kWh) and `ImpEpB`, `ImpEpC` read 0, so these registers do not hold per-phase values on this firmware.
-* *Reactive energy quadrants* are as the meter sees them: Q1 is import with inductive load. `invert` does not swap them.
+* *Reactive energy quadrants* are as the meter sees them: Q1 is import with inductive load. `invert` does not swap them. OpenEMS has no cumulated reactive-energy unit (only `CUMULATED_WATT_HOURS` for active energy), so `ReactiveEnergyQ1..Q4` use `VOLT_AMPERE_REACTIVE_HOURS`; timedata aggregates them by average, not max, so read differences over periods longer than the aggregation window.
+* *Power factor sign*: the manual says positive is inductive and negative capacitive. The driver never inverts PF. What the sign does under `invert` (a reversed CT) is unverified until the first read with export or a capacitive load.
+* *History*: all device-specific channels (`TotalPowerFactor`, `PowerFactorL1..L3`, `ApparentPower*`, `VoltageL1L2/L2L3/L3L1`, `ReactiveEnergyQ1..Q4`) have `PersistencePriority.HIGH`, the same as the standard `ElectricityMeter` power channels, so they reach the Backend history.
+
+*Things to check on site*:
+
+* Power factor sign under `invert`, and with export or a capacitive load (see above).
+* Export energy `0x1028` and the import/export swap under `invert`, at the first real export (it reads 0 on these loads).
+* FC4 (input registers) is used; the manual and the live dump use FC3. The existing verified map already reads these addresses with FC4.
 
 *Scope note*: `DTSU666` is the supported three-phase, four-wire model in this bundle. The separate `DSSU666` three-phase, three-wire variant is intentionally not included here.
 

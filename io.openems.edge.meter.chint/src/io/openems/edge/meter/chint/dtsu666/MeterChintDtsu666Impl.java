@@ -110,8 +110,10 @@ public class MeterChintDtsu666Impl extends AbstractOpenemsModbusComponent
 		final var energy = chain(SCALE_FACTOR_3, current);
 		// Apparent power is never negative, so it is not inverted.
 		final var apparent = chain(SCALE_FACTOR_MINUS_1, current);
-		// One read of 0x2000..0x2045 (70 registers). 0x2032..0x2043 are not
-		// documented and are skipped.
+		// V, I, P and Q (documented, 0x2000..0x2021), apparent power (not in the
+		// manual's Table 11), power factor and frequency are read as separate
+		// tasks, so a firmware that rejects one range loses only those values.
+		// 0x2032..0x2043 are not documented and are not read.
 		final var modbusProtocol = new ModbusProtocol(this, //
 				new FC4ReadInputRegistersTask(0x2000, Priority.HIGH, //
 						m(lineVoltage(phaseRotation, L1), new FloatDoublewordElement(0x2000), SCALE_FACTOR_2), //
@@ -130,17 +132,19 @@ public class MeterChintDtsu666Impl extends AbstractOpenemsModbusComponent
 						m(ElectricityMeter.ChannelId.REACTIVE_POWER, new FloatDoublewordElement(0x201A), power), //
 						m(reactivePower(phaseRotation, L1), new FloatDoublewordElement(0x201C), power), //
 						m(reactivePower(phaseRotation, L2), new FloatDoublewordElement(0x201E), power), //
-						m(reactivePower(phaseRotation, L3), new FloatDoublewordElement(0x2020), power), //
+						m(reactivePower(phaseRotation, L3), new FloatDoublewordElement(0x2020), power)), //
+				new FC4ReadInputRegistersTask(0x2022, Priority.HIGH, //
 						m(MeterChintDtsu666.ChannelId.APPARENT_POWER, new FloatDoublewordElement(0x2022), apparent), //
 						m(apparentPower(phaseRotation, L1), new FloatDoublewordElement(0x2024), apparent), //
 						m(apparentPower(phaseRotation, L2), new FloatDoublewordElement(0x2026), apparent), //
-						m(apparentPower(phaseRotation, L3), new FloatDoublewordElement(0x2028), apparent), //
+						m(apparentPower(phaseRotation, L3), new FloatDoublewordElement(0x2028), apparent)), //
+				new FC4ReadInputRegistersTask(0x202A, Priority.HIGH, //
 						m(MeterChintDtsu666.ChannelId.TOTAL_POWER_FACTOR, new FloatDoublewordElement(0x202A),
 								DIRECT_1_TO_1), //
 						m(powerFactor(phaseRotation, L1), new FloatDoublewordElement(0x202C), DIRECT_1_TO_1), //
 						m(powerFactor(phaseRotation, L2), new FloatDoublewordElement(0x202E), DIRECT_1_TO_1), //
-						m(powerFactor(phaseRotation, L3), new FloatDoublewordElement(0x2030), DIRECT_1_TO_1), //
-						new DummyRegisterElement(0x2032, 0x2043), //
+						m(powerFactor(phaseRotation, L3), new FloatDoublewordElement(0x2030), DIRECT_1_TO_1)), //
+				new FC4ReadInputRegistersTask(0x2044, Priority.HIGH, //
 						m(ElectricityMeter.ChannelId.FREQUENCY, new FloatDoublewordElement(0x2044), SCALE_FACTOR_1)));
 
 		if (this.config.invert()) {
@@ -153,12 +157,13 @@ public class MeterChintDtsu666Impl extends AbstractOpenemsModbusComponent
 			modbusProtocol.addTask(this.exportEnergyTask(ElectricityMeter.ChannelId.ACTIVE_PRODUCTION_ENERGY, energy));
 		}
 		// Reactive energy per quadrant, as the meter sees it (not swapped by invert).
-		// Read one by one: the registers between them are not documented.
+		// Q1Eq is read with ExpEp; Q2Eq..Q4Eq in one read, skipping the registers
+		// between them (not documented).
 		modbusProtocol.addTask(new FC4ReadInputRegistersTask(0x103C, Priority.LOW, //
-				m(MeterChintDtsu666.ChannelId.REACTIVE_ENERGY_Q2, new FloatDoublewordElement(0x103C), energy)));
-		modbusProtocol.addTask(new FC4ReadInputRegistersTask(0x1046, Priority.LOW, //
-				m(MeterChintDtsu666.ChannelId.REACTIVE_ENERGY_Q3, new FloatDoublewordElement(0x1046), energy)));
-		modbusProtocol.addTask(new FC4ReadInputRegistersTask(0x1050, Priority.LOW, //
+				m(MeterChintDtsu666.ChannelId.REACTIVE_ENERGY_Q2, new FloatDoublewordElement(0x103C), energy), //
+				new DummyRegisterElement(0x103E, 0x1045), //
+				m(MeterChintDtsu666.ChannelId.REACTIVE_ENERGY_Q3, new FloatDoublewordElement(0x1046), energy), //
+				new DummyRegisterElement(0x1048, 0x104F), //
 				m(MeterChintDtsu666.ChannelId.REACTIVE_ENERGY_Q4, new FloatDoublewordElement(0x1050), energy)));
 
 		return modbusProtocol;
@@ -220,7 +225,8 @@ public class MeterChintDtsu666Impl extends AbstractOpenemsModbusComponent
 
 	/**
 	 * Line-to-line voltage that starts at the given meter phase: L1 is Uab, L2 is
-	 * Ubc, L3 is Uca.
+	 * Ubc, L3 is Uca. Relies on every {@link PhaseRotation} being cyclic, so the
+	 * rotated pair is again a forward pair (L1-L2, L2-L3 or L3-L1).
 	 *
 	 * @param rotation   the {@link PhaseRotation}
 	 * @param meterPhase the first phase of the pair, as seen by the meter
