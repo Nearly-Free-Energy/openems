@@ -1,10 +1,12 @@
 package io.openems.edge.meter.chint.dtsu666;
 
 import static io.openems.edge.bridge.modbus.api.ElementToChannelConverter.DIRECT_1_TO_1;
+import static io.openems.edge.bridge.modbus.api.ElementToChannelConverter.MULTIPLY;
 import static io.openems.edge.bridge.modbus.api.ElementToChannelConverter.SCALE_FACTOR_1;
 import static io.openems.edge.bridge.modbus.api.ElementToChannelConverter.SCALE_FACTOR_2;
 import static io.openems.edge.bridge.modbus.api.ElementToChannelConverter.SCALE_FACTOR_3;
 import static io.openems.edge.bridge.modbus.api.ElementToChannelConverter.SCALE_FACTOR_MINUS_1_AND_INVERT_IF_TRUE;
+import static io.openems.edge.bridge.modbus.api.ElementToChannelConverter.chain;
 import static org.osgi.service.component.annotations.ReferenceCardinality.MANDATORY;
 import static org.osgi.service.component.annotations.ReferencePolicy.STATIC;
 import static org.osgi.service.component.annotations.ReferencePolicyOption.GREEDY;
@@ -69,6 +71,9 @@ public class MeterChintDtsu666Impl extends AbstractOpenemsModbusComponent
 
 	@Activate
 	private void activate(ComponentContext context, Config config) throws OpenemsException {
+		if (config.ctRatio() < 1) {
+			throw new OpenemsException("ctRatio must be 1 or more, but is " + config.ctRatio());
+		}
 		this.config = config;
 		super.activate(context, config.id(), config.alias(), config.enabled(), config.modbusUnitId());
 	}
@@ -92,22 +97,22 @@ public class MeterChintDtsu666Impl extends AbstractOpenemsModbusComponent
 	@Override
 	protected ModbusProtocol defineModbusProtocol() {
 		final var phaseRotation = this.getPhaseRotation();
+		// The meter sends secondary-side values; the CT ratio makes them primary-side.
+		final var current = MULTIPLY(this.config.ctRatio());
+		final var power = chain(SCALE_FACTOR_MINUS_1_AND_INVERT_IF_TRUE(this.config.invert()), current);
+		final var energy = chain(SCALE_FACTOR_3, current);
 		final var modbusProtocol = new ModbusProtocol(this, //
 				new FC4ReadInputRegistersTask(0x2006, Priority.HIGH, //
 						m(phaseRotation.channelVoltageL1(), new FloatDoublewordElement(0x2006), SCALE_FACTOR_2), //
 						m(phaseRotation.channelVoltageL2(), new FloatDoublewordElement(0x2008), SCALE_FACTOR_2), //
 						m(phaseRotation.channelVoltageL3(), new FloatDoublewordElement(0x200A), SCALE_FACTOR_2), //
-						m(phaseRotation.channelCurrentL1(), new FloatDoublewordElement(0x200C), DIRECT_1_TO_1), //
-						m(phaseRotation.channelCurrentL2(), new FloatDoublewordElement(0x200E), DIRECT_1_TO_1), //
-						m(phaseRotation.channelCurrentL3(), new FloatDoublewordElement(0x2010), DIRECT_1_TO_1), //
-						m(ElectricityMeter.ChannelId.ACTIVE_POWER, new FloatDoublewordElement(0x2012),
-								SCALE_FACTOR_MINUS_1_AND_INVERT_IF_TRUE(this.config.invert())), //
-						m(phaseRotation.channelActivePowerL1(), new FloatDoublewordElement(0x2014),
-								SCALE_FACTOR_MINUS_1_AND_INVERT_IF_TRUE(this.config.invert())), //
-						m(phaseRotation.channelActivePowerL2(), new FloatDoublewordElement(0x2016),
-								SCALE_FACTOR_MINUS_1_AND_INVERT_IF_TRUE(this.config.invert())), //
-						m(phaseRotation.channelActivePowerL3(), new FloatDoublewordElement(0x2018),
-								SCALE_FACTOR_MINUS_1_AND_INVERT_IF_TRUE(this.config.invert()))), //
+						m(phaseRotation.channelCurrentL1(), new FloatDoublewordElement(0x200C), current), //
+						m(phaseRotation.channelCurrentL2(), new FloatDoublewordElement(0x200E), current), //
+						m(phaseRotation.channelCurrentL3(), new FloatDoublewordElement(0x2010), current), //
+						m(ElectricityMeter.ChannelId.ACTIVE_POWER, new FloatDoublewordElement(0x2012), power), //
+						m(phaseRotation.channelActivePowerL1(), new FloatDoublewordElement(0x2014), power), //
+						m(phaseRotation.channelActivePowerL2(), new FloatDoublewordElement(0x2016), power), //
+						m(phaseRotation.channelActivePowerL3(), new FloatDoublewordElement(0x2018), power)), //
 				new FC4ReadInputRegistersTask(0x202A, Priority.HIGH, //
 						m(MeterChintDtsu666.ChannelId.TOTAL_POWER_FACTOR, new FloatDoublewordElement(0x202A),
 								DIRECT_1_TO_1)), //
@@ -116,12 +121,10 @@ public class MeterChintDtsu666Impl extends AbstractOpenemsModbusComponent
 
 		if (this.config.invert()) {
 			modbusProtocol.addTask(new FC4ReadInputRegistersTask(0x4000, Priority.LOW, //
-					m(ElectricityMeter.ChannelId.ACTIVE_PRODUCTION_ENERGY, new FloatDoublewordElement(0x4000),
-							SCALE_FACTOR_3)));
+					m(ElectricityMeter.ChannelId.ACTIVE_PRODUCTION_ENERGY, new FloatDoublewordElement(0x4000), energy)));
 		} else {
 			modbusProtocol.addTask(new FC4ReadInputRegistersTask(0x4000, Priority.LOW, //
-					m(ElectricityMeter.ChannelId.ACTIVE_CONSUMPTION_ENERGY, new FloatDoublewordElement(0x4000),
-							SCALE_FACTOR_3)));
+					m(ElectricityMeter.ChannelId.ACTIVE_CONSUMPTION_ENERGY, new FloatDoublewordElement(0x4000), energy)));
 		}
 
 		return modbusProtocol;
