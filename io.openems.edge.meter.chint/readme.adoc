@@ -57,7 +57,7 @@ This bundle implements the following OpenEMS Components:
 * OpenemsComponent
 * ModbusSlave
 
-*Description*: Three-phase, four-wire electricity meter via Modbus input registers. This implementation supports `phaseRotation`, maps the total import-energy register to standard OpenEMS cumulative energy channels, and exposes the total power factor as a device-specific channel.
+*Description*: Three-phase, four-wire electricity meter via Modbus input registers. This implementation supports `phaseRotation`, maps the total import-energy register to standard OpenEMS cumulative energy channels, reads active and reactive power (total and per phase) into the standard channels, and exposes power factor, apparent power and line-to-line voltages as device-specific channels.
 
 Unlike the DDSU666 single-phase support in this bundle, DTSU666 uses `FC4` / input registers for the verified live register map.
 
@@ -77,11 +77,37 @@ Unlike the DDSU666 single-phase support in this bundle, DTSU666 uses `FC4` / inp
 
 *Verified DTSU666 communication assumptions*:
 
-* Use `FC4` / input registers
+* Use `FC4` / input registers. All values are 32-bit floats, big-endian (`ABCD`)
 * Recommended serial bridge settings are `9600-N-8-2`
-* Total import energy is read from register `0x4000`
-* The meter sends secondary-side values over Modbus (its display shows primary-side values), so current, power and energy are multiplied by `ctRatio`. Voltage is not scaled; a voltage transformer ratio other than 1 is not supported
-* Total power factor is read from register `0x202A` and exposed as an integer-style OpenEMS value with scale `1000 = 1.000`
+* The meter sends secondary-side values over Modbus (its display shows primary-side values), so current, active, reactive and apparent power, and energy are multiplied by `ctRatio`. Voltage, power factor and frequency are not scaled; a voltage transformer ratio other than 1 is not supported
+* `invert` changes the sign of active and reactive power and swaps the energy channel. Apparent power and power factor are not inverted
+* `phaseRotation` applies to every per-phase value, including the line-to-line voltages (meter `Uab` is the voltage between the source phases that meter L1 and L2 are wired to)
+
+.DTSU666 register map read by this driver
+[options="header",cols="1,1,2,2,1"]
+|===
+| Register | Name | Raw unit | OpenEMS channel | x `ctRatio`
+| `0x2000`, `0x2002`, `0x2004` | Uab, Ubc, Uca | 0.1 V | `VoltageL1L2`, `VoltageL2L3`, `VoltageL3L1` (mV) | no
+| `0x2006`, `0x2008`, `0x200A` | Ua, Ub, Uc | 0.1 V | `VoltageL1..L3` (mV); `Voltage` is their average | no
+| `0x200C`, `0x200E`, `0x2010` | Ia, Ib, Ic | 0.001 A | `CurrentL1..L3` (mA); `Current` is their sum | yes
+| `0x2012` | Pt | 0.1 W | `ActivePower` (W) | yes
+| `0x2014`, `0x2016`, `0x2018` | Pa, Pb, Pc | 0.1 W | `ActivePowerL1..L3` (W) | yes
+| `0x201A` | Qt | 0.1 var | `ReactivePower` (var) | yes
+| `0x201C`, `0x201E`, `0x2020` | Qa, Qb, Qc | 0.1 var | `ReactivePowerL1..L3` (var) | yes
+| `0x2022` | St | 0.1 VA | `ApparentPower` (VA) | yes
+| `0x2024`, `0x2026`, `0x2028` | Sa, Sb, Sc | 0.1 VA | `ApparentPowerL1..L3` (VA) | yes
+| `0x202A` | PFt | 0.001 | `TotalPowerFactor` (1000 = 1.000) | no
+| `0x202C`, `0x202E`, `0x2030` | PFa, PFb, PFc | 0.001 | `PowerFactorL1..L3` (1000 = 1.000) | no
+| `0x2032`..`0x2043` | not documented | | not mapped (skipped inside the same read) |
+| `0x2044` | Freq | 0.01 Hz | `Frequency` (mHz) | no
+| `0x4000` | ImpEp, total import active energy | kWh | `ActiveConsumptionEnergy` (`ActiveProductionEnergy` with `invert`), Wh | yes
+|===
+
+`0x2000`..`0x2045` are read in one `FC4` request (70 registers, priority HIGH); `0x4000` is read separately with priority LOW.
+
+The apparent-power registers `0x2022`..`0x2028` are not in the Chint quick operation manual, but a live read on two DTSU666 meters (19 Dec 2026) shows `St = U x I` per phase and `PF = P / S`, so they are apparent power.
+
+*Not mapped: export energy*. Sources disagree on where `ExpEp` lives: the Chint quick operation manual lists `ImpEp` at `0x401E` and `ExpEp` at `0x4028`; a third-party map quoting protocol v1.5 lists `ExpEp` at `0x400A`; the DTSU666-H map uses `0x1028`. On real meters `0x1028` reads 0, `0x401E` equals `0x4000`, and on a loaded meter that only imports `0x400A` reads 12.35 kWh against 24.2 kWh at `0x4000` (ratio 0.51, close to `Qt / Pt` = 0.50), so `0x400A` looks like reactive energy, not export active energy. `ActiveProductionEnergy` (`ActiveConsumptionEnergy` with `invert`) therefore stays empty until a meter with known export confirms the register.
 
 *Scope note*: `DTSU666` is the supported three-phase, four-wire model in this bundle. The separate `DSSU666` three-phase, three-wire variant is intentionally not included here.
 

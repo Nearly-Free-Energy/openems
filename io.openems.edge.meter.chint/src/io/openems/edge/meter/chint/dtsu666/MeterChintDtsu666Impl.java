@@ -5,8 +5,12 @@ import static io.openems.edge.bridge.modbus.api.ElementToChannelConverter.MULTIP
 import static io.openems.edge.bridge.modbus.api.ElementToChannelConverter.SCALE_FACTOR_1;
 import static io.openems.edge.bridge.modbus.api.ElementToChannelConverter.SCALE_FACTOR_2;
 import static io.openems.edge.bridge.modbus.api.ElementToChannelConverter.SCALE_FACTOR_3;
+import static io.openems.edge.bridge.modbus.api.ElementToChannelConverter.SCALE_FACTOR_MINUS_1;
 import static io.openems.edge.bridge.modbus.api.ElementToChannelConverter.SCALE_FACTOR_MINUS_1_AND_INVERT_IF_TRUE;
 import static io.openems.edge.bridge.modbus.api.ElementToChannelConverter.chain;
+import static io.openems.edge.common.type.Phase.SinglePhase.L1;
+import static io.openems.edge.common.type.Phase.SinglePhase.L2;
+import static io.openems.edge.common.type.Phase.SinglePhase.L3;
 import static org.osgi.service.component.annotations.ReferenceCardinality.MANDATORY;
 import static org.osgi.service.component.annotations.ReferencePolicy.STATIC;
 import static org.osgi.service.component.annotations.ReferencePolicyOption.GREEDY;
@@ -27,6 +31,7 @@ import io.openems.edge.bridge.modbus.api.AbstractOpenemsModbusComponent;
 import io.openems.edge.bridge.modbus.api.BridgeModbus;
 import io.openems.edge.bridge.modbus.api.ModbusComponent;
 import io.openems.edge.bridge.modbus.api.ModbusProtocol;
+import io.openems.edge.bridge.modbus.api.element.DummyRegisterElement;
 import io.openems.edge.bridge.modbus.api.element.FloatDoublewordElement;
 import io.openems.edge.bridge.modbus.api.task.FC4ReadInputRegistersTask;
 import io.openems.edge.common.component.OpenemsComponent;
@@ -34,6 +39,7 @@ import io.openems.edge.common.modbusslave.ModbusSlave;
 import io.openems.edge.common.modbusslave.ModbusSlaveNatureTable;
 import io.openems.edge.common.modbusslave.ModbusSlaveTable;
 import io.openems.edge.common.taskmanager.Priority;
+import io.openems.edge.common.type.Phase.SinglePhase;
 import io.openems.edge.meter.api.ElectricityMeter;
 import io.openems.edge.meter.api.PhaseRotation;
 
@@ -101,8 +107,15 @@ public class MeterChintDtsu666Impl extends AbstractOpenemsModbusComponent
 		final var current = MULTIPLY(this.config.ctRatio());
 		final var power = chain(SCALE_FACTOR_MINUS_1_AND_INVERT_IF_TRUE(this.config.invert()), current);
 		final var energy = chain(SCALE_FACTOR_3, current);
+		// Apparent power is never negative, so it is not inverted.
+		final var apparent = chain(SCALE_FACTOR_MINUS_1, current);
+		// One read of 0x2000..0x2045 (70 registers). 0x2032..0x2043 are not
+		// documented and are skipped.
 		final var modbusProtocol = new ModbusProtocol(this, //
-				new FC4ReadInputRegistersTask(0x2006, Priority.HIGH, //
+				new FC4ReadInputRegistersTask(0x2000, Priority.HIGH, //
+						m(lineVoltage(phaseRotation, L1), new FloatDoublewordElement(0x2000), SCALE_FACTOR_2), //
+						m(lineVoltage(phaseRotation, L2), new FloatDoublewordElement(0x2002), SCALE_FACTOR_2), //
+						m(lineVoltage(phaseRotation, L3), new FloatDoublewordElement(0x2004), SCALE_FACTOR_2), //
 						m(phaseRotation.channelVoltageL1(), new FloatDoublewordElement(0x2006), SCALE_FACTOR_2), //
 						m(phaseRotation.channelVoltageL2(), new FloatDoublewordElement(0x2008), SCALE_FACTOR_2), //
 						m(phaseRotation.channelVoltageL3(), new FloatDoublewordElement(0x200A), SCALE_FACTOR_2), //
@@ -112,11 +125,21 @@ public class MeterChintDtsu666Impl extends AbstractOpenemsModbusComponent
 						m(ElectricityMeter.ChannelId.ACTIVE_POWER, new FloatDoublewordElement(0x2012), power), //
 						m(phaseRotation.channelActivePowerL1(), new FloatDoublewordElement(0x2014), power), //
 						m(phaseRotation.channelActivePowerL2(), new FloatDoublewordElement(0x2016), power), //
-						m(phaseRotation.channelActivePowerL3(), new FloatDoublewordElement(0x2018), power)), //
-				new FC4ReadInputRegistersTask(0x202A, Priority.HIGH, //
+						m(phaseRotation.channelActivePowerL3(), new FloatDoublewordElement(0x2018), power), //
+						m(ElectricityMeter.ChannelId.REACTIVE_POWER, new FloatDoublewordElement(0x201A), power), //
+						m(reactivePower(phaseRotation, L1), new FloatDoublewordElement(0x201C), power), //
+						m(reactivePower(phaseRotation, L2), new FloatDoublewordElement(0x201E), power), //
+						m(reactivePower(phaseRotation, L3), new FloatDoublewordElement(0x2020), power), //
+						m(MeterChintDtsu666.ChannelId.APPARENT_POWER, new FloatDoublewordElement(0x2022), apparent), //
+						m(apparentPower(phaseRotation, L1), new FloatDoublewordElement(0x2024), apparent), //
+						m(apparentPower(phaseRotation, L2), new FloatDoublewordElement(0x2026), apparent), //
+						m(apparentPower(phaseRotation, L3), new FloatDoublewordElement(0x2028), apparent), //
 						m(MeterChintDtsu666.ChannelId.TOTAL_POWER_FACTOR, new FloatDoublewordElement(0x202A),
-								DIRECT_1_TO_1)), //
-				new FC4ReadInputRegistersTask(0x2044, Priority.HIGH, //
+								DIRECT_1_TO_1), //
+						m(powerFactor(phaseRotation, L1), new FloatDoublewordElement(0x202C), DIRECT_1_TO_1), //
+						m(powerFactor(phaseRotation, L2), new FloatDoublewordElement(0x202E), DIRECT_1_TO_1), //
+						m(powerFactor(phaseRotation, L3), new FloatDoublewordElement(0x2030), DIRECT_1_TO_1), //
+						new DummyRegisterElement(0x2032, 0x2043), //
 						m(ElectricityMeter.ChannelId.FREQUENCY, new FloatDoublewordElement(0x2044), SCALE_FACTOR_1)));
 
 		if (this.config.invert()) {
@@ -128,6 +151,58 @@ public class MeterChintDtsu666Impl extends AbstractOpenemsModbusComponent
 		}
 
 		return modbusProtocol;
+	}
+
+	/**
+	 * Picks the channel of the source phase that a meter phase is wired to.
+	 *
+	 * @param rotation   the {@link PhaseRotation}
+	 * @param meterPhase the phase as seen by the meter
+	 * @param l1         the channel for source phase L1
+	 * @param l2         the channel for source phase L2
+	 * @param l3         the channel for source phase L3
+	 * @return the channel after applying the phase rotation
+	 */
+	private static io.openems.edge.common.channel.ChannelId rotate(PhaseRotation rotation, SinglePhase meterPhase,
+			io.openems.edge.common.channel.ChannelId l1, io.openems.edge.common.channel.ChannelId l2,
+			io.openems.edge.common.channel.ChannelId l3) {
+		return switch (rotation.get(meterPhase)) {
+		case L1 -> l1;
+		case L2 -> l2;
+		case L3 -> l3;
+		};
+	}
+
+	private static io.openems.edge.common.channel.ChannelId reactivePower(PhaseRotation rotation,
+			SinglePhase meterPhase) {
+		return rotate(rotation, meterPhase, ElectricityMeter.ChannelId.REACTIVE_POWER_L1,
+				ElectricityMeter.ChannelId.REACTIVE_POWER_L2, ElectricityMeter.ChannelId.REACTIVE_POWER_L3);
+	}
+
+	private static io.openems.edge.common.channel.ChannelId apparentPower(PhaseRotation rotation,
+			SinglePhase meterPhase) {
+		return rotate(rotation, meterPhase, MeterChintDtsu666.ChannelId.APPARENT_POWER_L1,
+				MeterChintDtsu666.ChannelId.APPARENT_POWER_L2, MeterChintDtsu666.ChannelId.APPARENT_POWER_L3);
+	}
+
+	private static io.openems.edge.common.channel.ChannelId powerFactor(PhaseRotation rotation,
+			SinglePhase meterPhase) {
+		return rotate(rotation, meterPhase, MeterChintDtsu666.ChannelId.POWER_FACTOR_L1,
+				MeterChintDtsu666.ChannelId.POWER_FACTOR_L2, MeterChintDtsu666.ChannelId.POWER_FACTOR_L3);
+	}
+
+	/**
+	 * Line-to-line voltage that starts at the given meter phase: L1 is Uab, L2 is
+	 * Ubc, L3 is Uca.
+	 *
+	 * @param rotation   the {@link PhaseRotation}
+	 * @param meterPhase the first phase of the pair, as seen by the meter
+	 * @return the channel after applying the phase rotation
+	 */
+	private static io.openems.edge.common.channel.ChannelId lineVoltage(PhaseRotation rotation,
+			SinglePhase meterPhase) {
+		return rotate(rotation, meterPhase, MeterChintDtsu666.ChannelId.VOLTAGE_L1_L2,
+				MeterChintDtsu666.ChannelId.VOLTAGE_L2_L3, MeterChintDtsu666.ChannelId.VOLTAGE_L3_L1);
 	}
 
 	@Override

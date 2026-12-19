@@ -25,6 +25,7 @@ public class MeterChintDtsu666ImplTest {
 	public void setup() throws OpenemsException, Exception {
 		this.testBasis = new ComponentTest(new MeterChintDtsu666Impl()) //
 				.addReference("setModbus", new DummyModbusBridge("modbus0") //
+						.withInputRegisters(0x2000, floats(4000F, 4001F, 3999F)) //
 						.withInputRegisters(0x2006, //
 								0x4510, 0x5000, //
 								0x4510, 0x7000, //
@@ -36,8 +37,14 @@ public class MeterChintDtsu666ImplTest {
 								0x4623, 0xC000, //
 								0x462A, 0x2800, //
 								0x45DE, 0xD000) //
+						// Q, Qa, Qb, Qc (x 0.1 var); S, Sa, Sb, Sc (x 0.1 VA)
+						.withInputRegisters(0x201A,
+								floats(12000F, 4000F, 5000F, 3000F, 31000F, 11200F, 11900F, 8100F)) //
 						.withInputRegisters(0x202A, //
 								0x4466, 0x0000) //
+						// PFa, PFb, PFc (1000 = 1.000), then the undocumented gap
+						.withInputRegisters(0x202C, floats(950F, 900F, 880F)) //
+						.withInputRegisters(0x2032, new int[0x2044 - 0x2032]) //
 						.withInputRegisters(0x2044, //
 								0x459C, 0x4C00) //
 						.withInputRegisters(0x4000, //
@@ -76,15 +83,25 @@ public class MeterChintDtsu666ImplTest {
 						.output(ElectricityMeter.ChannelId.CURRENT_L2, 4700) //
 						.output(ElectricityMeter.ChannelId.CURRENT_L3, 4100) //
 						.output(ElectricityMeter.ChannelId.FREQUENCY, 50015) //
-						.output(ElectricityMeter.ChannelId.REACTIVE_POWER, null) //
-						.output(ElectricityMeter.ChannelId.REACTIVE_POWER_L1, null) //
-						.output(ElectricityMeter.ChannelId.REACTIVE_POWER_L2, null) //
-						.output(ElectricityMeter.ChannelId.REACTIVE_POWER_L3, null) //
+						.output(ElectricityMeter.ChannelId.REACTIVE_POWER, 1200) //
+						.output(ElectricityMeter.ChannelId.REACTIVE_POWER_L1, 400) //
+						.output(ElectricityMeter.ChannelId.REACTIVE_POWER_L2, 500) //
+						.output(ElectricityMeter.ChannelId.REACTIVE_POWER_L3, 300) //
 						.output(ElectricityMeter.ChannelId.VOLTAGE, 230900) //
 						.output(ElectricityMeter.ChannelId.VOLTAGE_L1, 230900) //
 						.output(ElectricityMeter.ChannelId.VOLTAGE_L2, 231100) //
 						.output(ElectricityMeter.ChannelId.VOLTAGE_L3, 230700) //
-						.output(MeterChintDtsu666.ChannelId.TOTAL_POWER_FACTOR, 920)) //
+						.output(MeterChintDtsu666.ChannelId.TOTAL_POWER_FACTOR, 920) //
+						.output(MeterChintDtsu666.ChannelId.POWER_FACTOR_L1, 950) //
+						.output(MeterChintDtsu666.ChannelId.POWER_FACTOR_L2, 900) //
+						.output(MeterChintDtsu666.ChannelId.POWER_FACTOR_L3, 880) //
+						.output(MeterChintDtsu666.ChannelId.APPARENT_POWER, 3100) //
+						.output(MeterChintDtsu666.ChannelId.APPARENT_POWER_L1, 1120) //
+						.output(MeterChintDtsu666.ChannelId.APPARENT_POWER_L2, 1190) //
+						.output(MeterChintDtsu666.ChannelId.APPARENT_POWER_L3, 810) //
+						.output(MeterChintDtsu666.ChannelId.VOLTAGE_L1_L2, 400000) //
+						.output(MeterChintDtsu666.ChannelId.VOLTAGE_L2_L3, 400100) //
+						.output(MeterChintDtsu666.ChannelId.VOLTAGE_L3_L1, 399900)) //
 				.deactivate();
 	}
 
@@ -177,5 +194,126 @@ public class MeterChintDtsu666ImplTest {
 						.output(ElectricityMeter.ChannelId.VOLTAGE_L3, 231100) //
 						.output(MeterChintDtsu666.ChannelId.TOTAL_POWER_FACTOR, 920)) //
 				.deactivate();
+	}
+
+	/**
+	 * Live values from a DTSU666-CT (CT 100/5, IrAt 20) at a site, 19 Dec 2026.
+	 * The meter sends secondary-side values, as read with mbpoll.
+	 *
+	 * @return the {@link DummyModbusBridge}
+	 */
+	private static DummyModbusBridge liveMeterBridge() {
+		return new DummyModbusBridge("modbus0") //
+				.withInputRegisters(0x2000, floats(//
+						3697F, 3743F, 3771F, // Uab, Ubc, Uca (x 0.1 V)
+						2151F, 2118F, 2204F, // Ua, Ub, Uc (x 0.1 V)
+						4066F, 3918F, 3899F, // Ia, Ib, Ic (x 0.001 A)
+						21254F, 7240F, 6843F, 7170F, // Pt, Pa, Pb, Pc (x 0.1 W)
+						10662F, 3788F, 3542F, 3332F, // Qt, Qa, Qb, Qc (x 0.1 var)
+						25631F, 8743F, 8296F, 8591F, // St, Sa, Sb, Sc (x 0.1 VA)
+						829F, 827F, 824F, 833F, // PFt, PFa, PFb, PFc (x 0.001)
+						243F, 243F, 213F, // 0x2032..0x2036, undocumented, not mapped
+						0F, 0F, 0F, 0F, 0F, 0F, // 0x2038..0x2042
+						5003F)) // Freq (x 0.01 Hz)
+				.withInputRegisters(0x4000, floats(24.2F)); // ImpEp (kWh)
+	}
+
+	@Test
+	public void testLiveValuesWithCtRatio() throws Exception {
+		new ComponentTest(new MeterChintDtsu666Impl()) //
+				.addReference("setModbus", liveMeterBridge()) //
+				.activate(MyConfig.create() //
+						.setId("meter0") //
+						.setModbusId("modbus0") //
+						.setModbusUnitId(2) //
+						.setCtRatio(20) //
+						.setType(GRID) //
+						.build()) //
+				.next(new TestCase() //
+						.output(MeterChintDtsu666.ChannelId.VOLTAGE_L1_L2, 369700) //
+						.output(MeterChintDtsu666.ChannelId.VOLTAGE_L2_L3, 374300) //
+						.output(MeterChintDtsu666.ChannelId.VOLTAGE_L3_L1, 377100) //
+						.output(ElectricityMeter.ChannelId.VOLTAGE_L1, 215100) //
+						.output(ElectricityMeter.ChannelId.VOLTAGE_L2, 211800) //
+						.output(ElectricityMeter.ChannelId.VOLTAGE_L3, 220400) //
+						.output(ElectricityMeter.ChannelId.CURRENT_L1, 81320) //
+						.output(ElectricityMeter.ChannelId.CURRENT_L2, 78360) //
+						.output(ElectricityMeter.ChannelId.CURRENT_L3, 77980) //
+						.output(ElectricityMeter.ChannelId.ACTIVE_POWER, 42508) //
+						.output(ElectricityMeter.ChannelId.ACTIVE_POWER_L1, 14480) //
+						.output(ElectricityMeter.ChannelId.ACTIVE_POWER_L2, 13686) //
+						.output(ElectricityMeter.ChannelId.ACTIVE_POWER_L3, 14340) //
+						.output(ElectricityMeter.ChannelId.REACTIVE_POWER, 21324) //
+						.output(ElectricityMeter.ChannelId.REACTIVE_POWER_L1, 7576) //
+						.output(ElectricityMeter.ChannelId.REACTIVE_POWER_L2, 7084) //
+						.output(ElectricityMeter.ChannelId.REACTIVE_POWER_L3, 6664) //
+						.output(MeterChintDtsu666.ChannelId.APPARENT_POWER, 51262) //
+						.output(MeterChintDtsu666.ChannelId.APPARENT_POWER_L1, 17486) //
+						.output(MeterChintDtsu666.ChannelId.APPARENT_POWER_L2, 16592) //
+						.output(MeterChintDtsu666.ChannelId.APPARENT_POWER_L3, 17182) //
+						.output(MeterChintDtsu666.ChannelId.TOTAL_POWER_FACTOR, 829) //
+						.output(MeterChintDtsu666.ChannelId.POWER_FACTOR_L1, 827) //
+						.output(MeterChintDtsu666.ChannelId.POWER_FACTOR_L2, 824) //
+						.output(MeterChintDtsu666.ChannelId.POWER_FACTOR_L3, 833) //
+						.output(ElectricityMeter.ChannelId.FREQUENCY, 50030) //
+						.output(ElectricityMeter.ChannelId.ACTIVE_CONSUMPTION_ENERGY, 484000L) //
+						.output(ElectricityMeter.ChannelId.ACTIVE_PRODUCTION_ENERGY, null)) //
+				.deactivate();
+	}
+
+	@Test
+	public void testLiveValuesWithCtRatioInvertAndPhaseRotation() throws Exception {
+		new ComponentTest(new MeterChintDtsu666Impl()) //
+				.addReference("setModbus", liveMeterBridge()) //
+				.activate(MyConfig.create() //
+						.setId("meter0") //
+						.setModbusId("modbus0") //
+						.setModbusUnitId(2) //
+						.setCtRatio(20) //
+						.setInvert(true) //
+						.setPhaseRotation(PhaseRotation.L2_L3_L1) //
+						.setType(GRID) //
+						.build()) //
+				.next(new TestCase() //
+						// meter L1 is source L2, meter L2 is source L3, meter L3 is source L1
+						.output(MeterChintDtsu666.ChannelId.VOLTAGE_L2_L3, 369700) //
+						.output(MeterChintDtsu666.ChannelId.VOLTAGE_L3_L1, 374300) //
+						.output(MeterChintDtsu666.ChannelId.VOLTAGE_L1_L2, 377100) //
+						.output(ElectricityMeter.ChannelId.ACTIVE_POWER, -42508) //
+						.output(ElectricityMeter.ChannelId.ACTIVE_POWER_L2, -14480) //
+						.output(ElectricityMeter.ChannelId.ACTIVE_POWER_L3, -13686) //
+						.output(ElectricityMeter.ChannelId.ACTIVE_POWER_L1, -14340) //
+						.output(ElectricityMeter.ChannelId.REACTIVE_POWER, -21324) //
+						.output(ElectricityMeter.ChannelId.REACTIVE_POWER_L2, -7576) //
+						.output(ElectricityMeter.ChannelId.REACTIVE_POWER_L3, -7084) //
+						.output(ElectricityMeter.ChannelId.REACTIVE_POWER_L1, -6664) //
+						// apparent power and power factor are not inverted
+						.output(MeterChintDtsu666.ChannelId.APPARENT_POWER, 51262) //
+						.output(MeterChintDtsu666.ChannelId.APPARENT_POWER_L2, 17486) //
+						.output(MeterChintDtsu666.ChannelId.APPARENT_POWER_L3, 16592) //
+						.output(MeterChintDtsu666.ChannelId.APPARENT_POWER_L1, 17182) //
+						.output(MeterChintDtsu666.ChannelId.TOTAL_POWER_FACTOR, 829) //
+						.output(MeterChintDtsu666.ChannelId.POWER_FACTOR_L2, 827) //
+						.output(MeterChintDtsu666.ChannelId.POWER_FACTOR_L3, 824) //
+						.output(MeterChintDtsu666.ChannelId.POWER_FACTOR_L1, 833) //
+						.output(ElectricityMeter.ChannelId.ACTIVE_CONSUMPTION_ENERGY, null) //
+						.output(ElectricityMeter.ChannelId.ACTIVE_PRODUCTION_ENERGY, 484000L)) //
+				.deactivate();
+	}
+
+	/**
+	 * Converts float values to big-endian register words (ABCD).
+	 *
+	 * @param values the float values
+	 * @return two register words per value
+	 */
+	private static int[] floats(float... values) {
+		final var words = new int[values.length * 2];
+		for (var i = 0; i < values.length; i++) {
+			final var bits = Float.floatToIntBits(values[i]);
+			words[i * 2] = bits >>> 16 & 0xFFFF;
+			words[i * 2 + 1] = bits & 0xFFFF;
+		}
+		return words;
 	}
 }
