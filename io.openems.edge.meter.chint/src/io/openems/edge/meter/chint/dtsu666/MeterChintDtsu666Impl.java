@@ -34,7 +34,10 @@ import io.openems.edge.bridge.modbus.api.ModbusComponent;
 import io.openems.edge.bridge.modbus.api.ModbusProtocol;
 import io.openems.edge.bridge.modbus.api.element.DummyRegisterElement;
 import io.openems.edge.bridge.modbus.api.element.FloatDoublewordElement;
+import io.openems.edge.bridge.modbus.api.element.SignedWordElement;
+import io.openems.edge.bridge.modbus.api.task.FC3ReadRegistersTask;
 import io.openems.edge.bridge.modbus.api.task.FC4ReadInputRegistersTask;
+import io.openems.edge.common.channel.IntegerReadChannel;
 import io.openems.edge.common.component.OpenemsComponent;
 import io.openems.edge.common.modbusslave.ModbusSlave;
 import io.openems.edge.common.modbusslave.ModbusSlaveNatureTable;
@@ -74,6 +77,14 @@ public class MeterChintDtsu666Impl extends AbstractOpenemsModbusComponent
 
 		ElectricityMeter.calculateAverageVoltageFromPhases(this);
 		ElectricityMeter.calculateSumCurrentFromPhases(this);
+
+		// Warn when the meter's own settings do not match what this driver expects.
+		final IntegerReadChannel meterCtRatio = this.channel(MeterChintDtsu666.ChannelId.METER_CT_RATIO);
+		meterCtRatio.onSetNextValue(value -> this.channel(MeterChintDtsu666.ChannelId.CT_RATIO_MISMATCH)
+				.setNextValue(value.isDefined() && this.config != null && value.get() != this.config.ctRatio()));
+		final IntegerReadChannel meterWiringMode = this.channel(MeterChintDtsu666.ChannelId.METER_WIRING_MODE);
+		meterWiringMode.onSetNextValue(value -> this.channel(MeterChintDtsu666.ChannelId.WIRING_MODE_NOT_FOUR_WIRE)
+				.setNextValue(value.isDefined() && value.get() != 0));
 	}
 
 	@Activate
@@ -165,6 +176,18 @@ public class MeterChintDtsu666Impl extends AbstractOpenemsModbusComponent
 				m(MeterChintDtsu666.ChannelId.REACTIVE_ENERGY_Q3, new FloatDoublewordElement(0x1046), energy), //
 				new DummyRegisterElement(0x1048, 0x104F), //
 				m(MeterChintDtsu666.ChannelId.REACTIVE_ENERGY_Q4, new FloatDoublewordElement(0x1050), energy)));
+
+		// Meter settings: 16-bit signed holding registers (FC3, as in the manual
+		// and the live read). UrAt is the PT ratio x 10.
+		modbusProtocol.addTask(new FC3ReadRegistersTask(0x0000, Priority.LOW, //
+				m(MeterChintDtsu666.ChannelId.METER_FIRMWARE_VERSION, new SignedWordElement(0x0000)), //
+				new DummyRegisterElement(0x0001, 0x0002), //
+				m(MeterChintDtsu666.ChannelId.METER_WIRING_MODE, new SignedWordElement(0x0003)), //
+				new DummyRegisterElement(0x0004, 0x0005), //
+				m(MeterChintDtsu666.ChannelId.METER_CT_RATIO, new SignedWordElement(0x0006)), //
+				m(MeterChintDtsu666.ChannelId.METER_PT_RATIO, new SignedWordElement(0x0007),
+						new ElementToChannelConverter(value -> value == null ? null
+								: ((Number) value).doubleValue() / 10))));
 
 		return modbusProtocol;
 	}

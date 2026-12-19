@@ -25,6 +25,8 @@ public class MeterChintDtsu666ImplTest {
 	public void setup() throws OpenemsException, Exception {
 		this.testBasis = new ComponentTest(new MeterChintDtsu666Impl()) //
 				.addReference("setModbus", new DummyModbusBridge("modbus0") //
+						// REV 132, net 0 (3P4W), IrAt 1, UrAt 10 (PT 1.0)
+						.withRegisters(0x0000, 132, 0, 0, 0, 0, 0, 1, 10) //
 						.withInputRegisters(0x2000, floats(4000F, 4001F, 3999F)) //
 						.withInputRegisters(0x2006, //
 								0x4510, 0x5000, //
@@ -65,8 +67,8 @@ public class MeterChintDtsu666ImplTest {
 						.setPhaseRotation(PhaseRotation.L1_L2_L3) //
 						.setType(GRID) //
 						.build()) //
-				// one LOW task (energy) is read per cycle; there are three
-				.next(new TestCase(), 2) //
+				// one LOW task is read per cycle; there are four
+				.next(new TestCase(), 3) //
 				.next(new TestCase() //
 						.activateStrictMode() //
 						.output(OpenemsComponent.ChannelId.STATE, Level.OK) //
@@ -110,7 +112,13 @@ public class MeterChintDtsu666ImplTest {
 						.output(MeterChintDtsu666.ChannelId.REACTIVE_ENERGY_Q1, 100000L) //
 						.output(MeterChintDtsu666.ChannelId.REACTIVE_ENERGY_Q2, 2000L) //
 						.output(MeterChintDtsu666.ChannelId.REACTIVE_ENERGY_Q3, 3000L) //
-						.output(MeterChintDtsu666.ChannelId.REACTIVE_ENERGY_Q4, 40000L)) //
+						.output(MeterChintDtsu666.ChannelId.REACTIVE_ENERGY_Q4, 40000L) //
+						.output(MeterChintDtsu666.ChannelId.METER_FIRMWARE_VERSION, 132) //
+						.output(MeterChintDtsu666.ChannelId.METER_WIRING_MODE, 0) //
+						.output(MeterChintDtsu666.ChannelId.METER_CT_RATIO, 1) //
+						.output(MeterChintDtsu666.ChannelId.METER_PT_RATIO, 1.0) //
+						.output(MeterChintDtsu666.ChannelId.CT_RATIO_MISMATCH, false) //
+						.output(MeterChintDtsu666.ChannelId.WIRING_MODE_NOT_FOUR_WIRE, false)) //
 				.deactivate();
 	}
 
@@ -124,11 +132,14 @@ public class MeterChintDtsu666ImplTest {
 						.setCtRatio(20) //
 						.setType(GRID) //
 						.build()) //
-				// one LOW task (energy) is read per cycle; there are three
-				.next(new TestCase(), 2) //
+				// one LOW task is read per cycle; there are four
+				.next(new TestCase(), 3) //
 				.next(new TestCase() //
 						.output(ElectricityMeter.ChannelId.ACTIVE_CONSUMPTION_ENERGY, 113564680L) //
 						.output(ElectricityMeter.ChannelId.ACTIVE_PRODUCTION_ENERGY, 24690000L) //
+						// the meter says IrAt 1, the config says 20
+						.output(MeterChintDtsu666.ChannelId.METER_CT_RATIO, 1) //
+						.output(MeterChintDtsu666.ChannelId.CT_RATIO_MISMATCH, true) //
 						.output(MeterChintDtsu666.ChannelId.REACTIVE_ENERGY_Q1, 2000000L) //
 						.output(MeterChintDtsu666.ChannelId.REACTIVE_ENERGY_Q4, 800000L) //
 						.output(ElectricityMeter.ChannelId.ACTIVE_POWER, 57000) //
@@ -158,8 +169,8 @@ public class MeterChintDtsu666ImplTest {
 						.setInvert(true) //
 						.setType(GRID) //
 						.build()) //
-				// one LOW task (energy) is read per cycle; there are three
-				.next(new TestCase(), 2) //
+				// one LOW task is read per cycle; there are four
+				.next(new TestCase(), 3) //
 				.next(new TestCase() //
 						.output(ElectricityMeter.ChannelId.ACTIVE_CONSUMPTION_ENERGY, 24690000L) //
 						.output(ElectricityMeter.ChannelId.ACTIVE_PRODUCTION_ENERGY, 113564680L) //
@@ -195,8 +206,8 @@ public class MeterChintDtsu666ImplTest {
 						.setPhaseRotation(PhaseRotation.L2_L3_L1) //
 						.setType(GRID) //
 						.build()) //
-				// one LOW task (energy) is read per cycle; there are three
-				.next(new TestCase(), 2) //
+				// one LOW task is read per cycle; there are four
+				.next(new TestCase(), 3) //
 				.next(new TestCase() //
 						.output(ElectricityMeter.ChannelId.ACTIVE_CONSUMPTION_ENERGY, 1234500L) //
 						.output(ElectricityMeter.ChannelId.ACTIVE_POWER, -2850) //
@@ -221,7 +232,19 @@ public class MeterChintDtsu666ImplTest {
 	 * @return the {@link DummyModbusBridge}
 	 */
 	private static DummyModbusBridge liveMeterBridge() {
+		return liveMeterBridge(0);
+	}
+
+	/**
+	 * Live values, with the given wiring mode.
+	 *
+	 * @param net the wiring mode register 0x0003 (0: 3P4W, 1: 3P3W)
+	 * @return the {@link DummyModbusBridge}
+	 */
+	private static DummyModbusBridge liveMeterBridge(int net) {
 		return new DummyModbusBridge("modbus0") //
+				// REV 132, net, IrAt 20, UrAt 10 (FC3 holding registers)
+				.withRegisters(0x0000, 132, 0, 0, net, 0, 0, 20, 10) //
 				.withInputRegisters(0x2000, floats(//
 						3697F, 3743F, 3771F, // Uab, Ubc, Uca (x 0.1 V)
 						2151F, 2118F, 2204F, // Ua, Ub, Uc (x 0.1 V)
@@ -249,8 +272,8 @@ public class MeterChintDtsu666ImplTest {
 						.setCtRatio(20) //
 						.setType(GRID) //
 						.build()) //
-				// one LOW task (energy) is read per cycle; there are three
-				.next(new TestCase(), 2) //
+				// one LOW task is read per cycle; there are four
+				.next(new TestCase(), 3) //
 				.next(new TestCase() //
 						.output(MeterChintDtsu666.ChannelId.VOLTAGE_L1_L2, 369700) //
 						.output(MeterChintDtsu666.ChannelId.VOLTAGE_L2_L3, 374300) //
@@ -283,7 +306,14 @@ public class MeterChintDtsu666ImplTest {
 						.output(MeterChintDtsu666.ChannelId.REACTIVE_ENERGY_Q1, 249600L) //
 						.output(MeterChintDtsu666.ChannelId.REACTIVE_ENERGY_Q2, 0L) //
 						.output(MeterChintDtsu666.ChannelId.REACTIVE_ENERGY_Q3, 0L) //
-						.output(MeterChintDtsu666.ChannelId.REACTIVE_ENERGY_Q4, 0L)) //
+						.output(MeterChintDtsu666.ChannelId.REACTIVE_ENERGY_Q4, 0L) //
+						.output(MeterChintDtsu666.ChannelId.METER_FIRMWARE_VERSION, 132) //
+						.output(MeterChintDtsu666.ChannelId.METER_WIRING_MODE, 0) //
+						.output(MeterChintDtsu666.ChannelId.METER_CT_RATIO, 20) //
+						.output(MeterChintDtsu666.ChannelId.METER_PT_RATIO, 1.0) //
+						// IrAt 20 = ctRatio 20
+						.output(MeterChintDtsu666.ChannelId.CT_RATIO_MISMATCH, false) //
+						.output(MeterChintDtsu666.ChannelId.WIRING_MODE_NOT_FOUR_WIRE, false)) //
 				.deactivate();
 	}
 
@@ -300,8 +330,8 @@ public class MeterChintDtsu666ImplTest {
 						.setPhaseRotation(PhaseRotation.L2_L3_L1) //
 						.setType(GRID) //
 						.build()) //
-				// one LOW task (energy) is read per cycle; there are three
-				.next(new TestCase(), 2) //
+				// one LOW task is read per cycle; there are four
+				.next(new TestCase(), 3) //
 				.next(new TestCase() //
 						// meter L1 is source L2, meter L2 is source L3, meter L3 is source L1
 						.output(MeterChintDtsu666.ChannelId.VOLTAGE_L2_L3, 369700) //
@@ -328,6 +358,26 @@ public class MeterChintDtsu666ImplTest {
 						.output(ElectricityMeter.ChannelId.ACTIVE_PRODUCTION_ENERGY, 489600L) //
 						// quadrant energies are as the meter sees them, not swapped
 						.output(MeterChintDtsu666.ChannelId.REACTIVE_ENERGY_Q1, 249600L)) //
+				.deactivate();
+	}
+
+	@Test
+	public void testWiringModeThreePhaseThreeWire() throws Exception {
+		new ComponentTest(new MeterChintDtsu666Impl()) //
+				.addReference("setModbus", liveMeterBridge(1)) //
+				.activate(MyConfig.create() //
+						.setId("meter0") //
+						.setModbusId("modbus0") //
+						.setModbusUnitId(2) //
+						.setCtRatio(20) //
+						.setType(GRID) //
+						.build()) //
+				.next(new TestCase(), 3) //
+				.next(new TestCase() //
+						.output(MeterChintDtsu666.ChannelId.METER_WIRING_MODE, 1) //
+						.output(MeterChintDtsu666.ChannelId.WIRING_MODE_NOT_FOUR_WIRE, true) //
+						.output(MeterChintDtsu666.ChannelId.CT_RATIO_MISMATCH, false) //
+						.output(OpenemsComponent.ChannelId.STATE, Level.WARNING)) //
 				.deactivate();
 	}
 

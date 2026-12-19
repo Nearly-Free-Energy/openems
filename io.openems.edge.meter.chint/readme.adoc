@@ -89,12 +89,12 @@ Unlike the DDSU666 single-phase support in this bundle, DTSU666 uses `FC4` / inp
 [options="header",cols="2,2,2,3,1,2"]
 |===
 | Register | Code | Raw unit | OpenEMS channel | x `ctRatio` | Live-verified 19 Dec 2026
-6+| _Keyboard parameters (16-bit signed integers), not read by this driver_
-| `0x0000` | REV. | software version | not read | | no
+6+| _Keyboard parameters (16-bit signed integers, read with FC3 holding registers)_
+| `0x0000` | REV. | software version | `MeterFirmwareVersion` | no | yes: 132
 | `0x0001` | UCode | programming code | not read | | no
-| `0x0003` | net | 0: 3P4W, 1: 3P3W | not read | | no
-| `0x0006` | IrAt | CT ratio 1..9999 | not read; set `ctRatio` to the same value | | no
-| `0x0007` | UrAt | PT ratio x 0.1 | not read | | no
+| `0x0003` | net | 0: 3P4W, 1: 3P3W | `MeterWiringMode`; `WiringModeNotFourWire` warning if not 0 | no | yes: 0
+| `0x0006` | IrAt | CT ratio 1..9999 | `MeterCtRatio`; `CtRatioMismatch` warning if not equal to `ctRatio` | no | yes: 20
+| `0x0007` | UrAt | PT ratio x 0.1 | `MeterPtRatio` (1.0 = no PT) | no | yes: 10 (= 1.0)
 | `0x000A` | Disp | rotating display time (s) | not read | | no
 | `0x000B` | B.LCD | backlight time (min) | not read | | no
 | `0x002C` | Protocol | protocol switching | not read | | no
@@ -128,7 +128,7 @@ Unlike the DDSU666 single-phase support in this bundle, DTSU666 uses `FC4` / inp
 | `0x4000` | (*not in Table 11*) mirror of ImpEp | kWh | `ActiveConsumptionEnergy` (`ActiveProductionEnergy` with `invert`), Wh | yes | yes: 24.48 = `0x101E`
 |===
 
-Reads: four HIGH requests every cycle: `0x2000`..`0x2021` (V, I, P, Q; all in Table 11), `0x2022`..`0x2029` (apparent power, not in Table 11, so a firmware that rejects it loses only S), `0x202A`..`0x2031` (power factor) and `0x2044` (frequency). `0x2032`..`0x2043` are not read. Energy is read with priority LOW, one of three requests per cycle: `0x4000`; `0x1028`..`0x1033` (ExpEp and Q1Eq); `0x103C`..`0x1051` (Q2Eq, Q3Eq, Q4Eq, skipping the undocumented registers between them).
+Reads: four HIGH requests every cycle: `0x2000`..`0x2021` (V, I, P, Q; all in Table 11), `0x2022`..`0x2029` (apparent power, not in Table 11, so a firmware that rejects it loses only S), `0x202A`..`0x2031` (power factor) and `0x2044` (frequency). `0x2032`..`0x2043` are not read. Four LOW requests, one per cycle: `0x4000`; `0x1028`..`0x1033` (ExpEp and Q1Eq); `0x103C`..`0x1051` (Q2Eq, Q3Eq, Q4Eq, skipping the undocumented registers between them); and the settings `0x0000`..`0x0007` with FC3 (holding registers, as in the manual and the live read).
 
 Notes:
 
@@ -137,6 +137,7 @@ Notes:
 * *Per-phase energy* (`ImpEpA..C`, `ExpEpA..C`) is not read: on a meter that is loaded on all three phases, `ImpEpA` read the full total (24.48 kWh) and `ImpEpB`, `ImpEpC` read 0, so these registers do not hold per-phase values on this firmware.
 * *Reactive energy quadrants* are as the meter sees them: Q1 is import with inductive load. `invert` does not swap them. OpenEMS has no cumulated reactive-energy unit (only `CUMULATED_WATT_HOURS` for active energy), so `ReactiveEnergyQ1..Q4` use `VOLT_AMPERE_REACTIVE_HOURS`; timedata aggregates them by average, not max, so read differences over periods longer than the aggregation window.
 * *Power factor sign*: the manual says positive is inductive and negative capacitive. The driver never inverts PF. What the sign does under `invert` (a reversed CT) is unverified until the first read with export or a capacitive load.
+* *Meter settings and warnings*: `MeterFirmwareVersion`, `MeterWiringMode`, `MeterCtRatio` and `MeterPtRatio` are persisted with `PersistencePriority.LOW`, which the Backend sends as aggregated history (its default `aggregationPriority` is LOW). `CtRatioMismatch` (Level WARNING, "CT ratio on the meter (IrAt) differs from the configured ctRatio") is set whenever `MeterCtRatio` has been read and differs from `ctRatio`, also when `ctRatio` is 1: a CT meter left at `ctRatio` 1 reports power 20 times too low, which is the mistake this check is for. `WiringModeNotFourWire` (Level WARNING) is set when `net` is not 0, because this driver reads the four-wire registers.
 * *History*: all device-specific channels (`TotalPowerFactor`, `PowerFactorL1..L3`, `ApparentPower*`, `VoltageL1L2/L2L3/L3L1`, `ReactiveEnergyQ1..Q4`) have `PersistencePriority.HIGH`, the same as the standard `ElectricityMeter` power channels, so they reach the Backend history.
 
 *Things to check on site*:

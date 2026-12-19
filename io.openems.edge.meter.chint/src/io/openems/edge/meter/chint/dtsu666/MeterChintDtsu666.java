@@ -1,6 +1,7 @@
 package io.openems.edge.meter.chint.dtsu666;
 
 import io.openems.common.channel.AccessMode;
+import io.openems.common.channel.Level;
 import io.openems.common.channel.PersistencePriority;
 import io.openems.common.channel.Unit;
 import io.openems.common.types.OpenemsType;
@@ -63,6 +64,20 @@ public interface MeterChintDtsu666 extends ElectricityMeter, OpenemsComponent, M
 		REACTIVE_ENERGY_Q4(Doc.of(OpenemsType.LONG)//
 				.unit(Unit.VOLT_AMPERE_REACTIVE_HOURS) //
 				.persistencePriority(PersistencePriority.HIGH)), //
+		// Meter settings (keyboard parameters 0x0000..0x0007).
+		METER_FIRMWARE_VERSION(Doc.of(OpenemsType.INTEGER)//
+				.persistencePriority(PersistencePriority.LOW)), //
+		METER_WIRING_MODE(Doc.of(OpenemsType.INTEGER)//
+				.text("0: three phase four wire, 1: three phase three wire") //
+				.persistencePriority(PersistencePriority.LOW)), //
+		METER_CT_RATIO(Doc.of(OpenemsType.INTEGER)//
+				.persistencePriority(PersistencePriority.LOW)), //
+		METER_PT_RATIO(Doc.of(OpenemsType.DOUBLE)//
+				.persistencePriority(PersistencePriority.LOW)), //
+		CT_RATIO_MISMATCH(Doc.of(Level.WARNING)//
+				.text("CT ratio on the meter (IrAt) differs from the configured ctRatio")), //
+		WIRING_MODE_NOT_FOUR_WIRE(Doc.of(Level.WARNING)//
+				.text("Meter is set to three phase three wire (net = 1); this driver expects three phase four wire")), //
 		;
 
 		private final Doc doc;
