@@ -37,6 +37,16 @@ public interface MeterChintDtsu666 extends ElectricityMeter, OpenemsComponent, M
 				.unit(Unit.MILLIVOLT)), //
 		VOLTAGE_L3_L1(Doc.of(OpenemsType.INTEGER)//
 				.unit(Unit.MILLIVOLT)), //
+		// Reactive energy per quadrant (Q1Eq..Q4Eq), primary side, not swapped by
+		// invert.
+		REACTIVE_ENERGY_Q1(Doc.of(OpenemsType.LONG)//
+				.unit(Unit.VOLT_AMPERE_REACTIVE_HOURS)), //
+		REACTIVE_ENERGY_Q2(Doc.of(OpenemsType.LONG)//
+				.unit(Unit.VOLT_AMPERE_REACTIVE_HOURS)), //
+		REACTIVE_ENERGY_Q3(Doc.of(OpenemsType.LONG)//
+				.unit(Unit.VOLT_AMPERE_REACTIVE_HOURS)), //
+		REACTIVE_ENERGY_Q4(Doc.of(OpenemsType.LONG)//
+				.unit(Unit.VOLT_AMPERE_REACTIVE_HOURS)), //
 		;
 
 		private final Doc doc;

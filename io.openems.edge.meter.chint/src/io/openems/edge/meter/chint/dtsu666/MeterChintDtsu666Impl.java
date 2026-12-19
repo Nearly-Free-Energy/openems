@@ -29,6 +29,7 @@ import io.openems.common.referencetarget.GenerateTargetsFromReferences;
 import io.openems.common.types.MeterType;
 import io.openems.edge.bridge.modbus.api.AbstractOpenemsModbusComponent;
 import io.openems.edge.bridge.modbus.api.BridgeModbus;
+import io.openems.edge.bridge.modbus.api.ElementToChannelConverter;
 import io.openems.edge.bridge.modbus.api.ModbusComponent;
 import io.openems.edge.bridge.modbus.api.ModbusProtocol;
 import io.openems.edge.bridge.modbus.api.element.DummyRegisterElement;
@@ -145,12 +146,38 @@ public class MeterChintDtsu666Impl extends AbstractOpenemsModbusComponent
 		if (this.config.invert()) {
 			modbusProtocol.addTask(new FC4ReadInputRegistersTask(0x4000, Priority.LOW, //
 					m(ElectricityMeter.ChannelId.ACTIVE_PRODUCTION_ENERGY, new FloatDoublewordElement(0x4000), energy)));
+			modbusProtocol.addTask(this.exportEnergyTask(ElectricityMeter.ChannelId.ACTIVE_CONSUMPTION_ENERGY, energy));
 		} else {
 			modbusProtocol.addTask(new FC4ReadInputRegistersTask(0x4000, Priority.LOW, //
 					m(ElectricityMeter.ChannelId.ACTIVE_CONSUMPTION_ENERGY, new FloatDoublewordElement(0x4000), energy)));
+			modbusProtocol.addTask(this.exportEnergyTask(ElectricityMeter.ChannelId.ACTIVE_PRODUCTION_ENERGY, energy));
 		}
+		// Reactive energy per quadrant, as the meter sees it (not swapped by invert).
+		// Read one by one: the registers between them are not documented.
+		modbusProtocol.addTask(new FC4ReadInputRegistersTask(0x103C, Priority.LOW, //
+				m(MeterChintDtsu666.ChannelId.REACTIVE_ENERGY_Q2, new FloatDoublewordElement(0x103C), energy)));
+		modbusProtocol.addTask(new FC4ReadInputRegistersTask(0x1046, Priority.LOW, //
+				m(MeterChintDtsu666.ChannelId.REACTIVE_ENERGY_Q3, new FloatDoublewordElement(0x1046), energy)));
+		modbusProtocol.addTask(new FC4ReadInputRegistersTask(0x1050, Priority.LOW, //
+				m(MeterChintDtsu666.ChannelId.REACTIVE_ENERGY_Q4, new FloatDoublewordElement(0x1050), energy)));
 
 		return modbusProtocol;
+	}
+
+	/**
+	 * Reads ExpEp (0x1028) and Q1Eq (0x1032) in one request. 0x102A..0x1031
+	 * (ExpEpA..C, NetExpEp) are documented but skipped.
+	 *
+	 * @param exportChannel the channel for the export energy
+	 * @param energy        the kWh-to-Wh and CT-ratio converter
+	 * @return the task
+	 */
+	private FC4ReadInputRegistersTask exportEnergyTask(ElectricityMeter.ChannelId exportChannel,
+			ElementToChannelConverter energy) {
+		return new FC4ReadInputRegistersTask(0x1028, Priority.LOW, //
+				m(exportChannel, new FloatDoublewordElement(0x1028), energy), //
+				new DummyRegisterElement(0x102A, 0x1031), //
+				m(MeterChintDtsu666.ChannelId.REACTIVE_ENERGY_Q1, new FloatDoublewordElement(0x1032), energy));
 	}
 
 	/**
